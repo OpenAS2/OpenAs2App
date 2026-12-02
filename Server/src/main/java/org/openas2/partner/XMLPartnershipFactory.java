@@ -61,6 +61,12 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
 
     private Map<String, Object> partners;
 
+    /*
+     * Set once the factory has loaded at startup. Until then the server has not started, and
+     * Session.start() starts the pollers once everything is wired up, so they must not be started here.
+     */
+    private boolean initialized = false;
+
     private Logger logger = LoggerFactory.getLogger(XMLPartnershipFactory.class);
 
 
@@ -88,6 +94,7 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         super.init(session, parameters);
 
         refresh();
+        initialized = true;
     }
 
     void refresh() throws OpenAS2Exception {
@@ -187,6 +194,19 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
                 logger.error("Failed to configure the directory poller for partnership " + partnership.getName() + ": " + org.openas2.util.Logging.getExceptionMsg(e), e);
             }
         }
+        /*
+         * The pollers just created are not running. Once the server has started nothing else starts them:
+         * a change made through the API reloads the partnerships here, and it used to leave every
+         * partnership poller stopped until a reload of the partnerships file happened to start them
+         * again. When that reload failed, nothing was sent until the server was restarted.
+         */
+        startPollersIfRunning();
+    }
+
+    private void startPollersIfRunning() throws OpenAS2Exception {
+        if (initialized) {
+            getSession().startPartnershipPollers();
+        }
     }
 
     private void loadAttributes(Node node, Partnership partnership) throws OpenAS2Exception {
@@ -260,6 +280,8 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         Partnership partnership = loadPartnership(partners, partnerships, node, true);
         if (partnership != null) {
             setupPartnershipPoller(node, partnership);
+            // A partnership added through the API must start sending straight away, as a reload would
+            startPollersIfRunning();
         }
     }
 
@@ -588,7 +610,6 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
             public void onConfigFileChanged() throws OpenAS2Exception {
                 logger.info("Partnerships file change detected. Starting refresh...");
                 refresh();
-                getSession().startPartnershipPollers();
                 logger.info("Partnerships file change detected - Partnerships Reloaded");
             }
         }.scheduleIfNeed(executor, new File(getFilename()), getRefreshInterval(), TimeUnit.SECONDS);
