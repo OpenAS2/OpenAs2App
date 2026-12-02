@@ -128,7 +128,7 @@ public class PartnershipsFileFormattingTest {
     }
 
     private void loadAndStore() throws Exception {
-        factory.loadPartnershipsFile();
+        factory.setPartnershipsXml(factory.loadPartnershipsFile());
         factory.storePartnership();
     }
 

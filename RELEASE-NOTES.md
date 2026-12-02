@@ -9,6 +9,19 @@ The release download file is: OpenAS2Server-4.15.0.zip
 The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on installing and using the application.
 ## NOTE: Testing covers Java 17 to 25.
 
+Version UNRELEASED
+===========================
+
+This is a bugfix release.
+1. Fix a reload of the partnerships file sometimes failing on a partnership that is correct in the file, reporting it as
+   "missing a node entry" for its sender or receiver, after which every change made through the API could fail the same
+   way until the server was restarted. The reload read the partnerships while API commands were reading them on other
+   threads, which the XML document does not support even when every thread only reads it, and it replaced the document
+   the commands work on before checking that it had loaded. The reload now waits for any command in progress, and a
+   reload that fails leaves the running partnerships, their pollers and the document as they were. The number of
+   partners and partnerships loaded is now logged, since the same fault could also load only some of them without
+   reporting an error.
+
 Version 4.15.0 2026-11-05
 ===========================
 
