@@ -9,6 +9,18 @@ The release download file is: OpenAS2Server-4.15.0.zip
 The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on installing and using the application.
 ## NOTE: Testing covers Java 17 to 25.
 
+Version UNRELEASED
+===========================
+
+This is a bugfix release.
+1. Make the health check module report directory pollers that are not running. The pollers are not processor modules, so
+   the health check never looked at them, and a server that had stopped picking up files to send still passed it, which
+   left a probe using it unable to restart the server. Each poller declared in a partnership or in config.xml is now
+   checked, and one that is not running fails the health check with the partnership and the outbox folder it polls. Only
+   whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
+   system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
+   probe should allow for a failure or two in a row before restarting the server.
+
 Version 4.15.0 2026-11-05
 ===========================
 

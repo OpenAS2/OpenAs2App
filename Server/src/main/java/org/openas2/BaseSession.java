@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 
@@ -32,7 +33,8 @@ public abstract class BaseSession implements Session {
 
     protected static final Logger LOGGER = LoggerFactory.getLogger(XMLSession.class);
 
-    private Map<String, Map<String, Object>> polledDirectories = new HashMap<String, Map<String, Object>>();
+    // Concurrent so the health check can look through it while the partnerships are being reloaded
+    private Map<String, Map<String, Object>> polledDirectories = new ConcurrentHashMap<String, Map<String, Object>>();
 
     /**
      * Creates a <code>BaseSession</code> object, then calls the <code>init()</code> method.
@@ -161,6 +163,32 @@ public abstract class BaseSession implements Session {
             LOGGER.trace("Starting directory poller:" + meta);
             poller.start();
         }
+    }
+
+    /**
+     * Reports each directory poller that is not running.
+     * <p>
+     * The pollers are not processor modules, so the check of the active modules never looked at
+     * them, and a server whose pollers had all stopped still passed the health check while sending
+     * nothing. Only whether each poller is running is checked: a poller's own check looks at its
+     * outbox folder, and doing that for every partnership on every health check would mean a call to
+     * the file system per partnership each time, which adds up on a network share.
+     * <p>
+     * While the partnerships are being reloaded their pollers are replaced, so a check made at that
+     * moment can report pollers that are about to start. A probe should allow for a failure or two
+     * in a row before acting on it.
+     */
+    public boolean checkDirectoryPollers(List<String> failures) {
+        boolean healthy = true;
+        for (Map.Entry<String, Map<String, Object>> entry : polledDirectories.entrySet()) {
+            DirectoryPollingModule poller = (DirectoryPollingModule) entry.getValue().get("pollerInstance");
+            if (!poller.isRunning()) {
+                healthy = false;
+                failures.add("The directory poller for " + entry.getValue().get("partnershipName") + " is not running so files in "
+                        + entry.getKey() + " are not being sent.");
+            }
+        }
+        return healthy;
     }
 
     public void destroyPartnershipPollers(String configSourceFilter) {

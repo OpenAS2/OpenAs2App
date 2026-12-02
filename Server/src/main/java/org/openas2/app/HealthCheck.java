@@ -26,6 +26,8 @@ public class HealthCheck {
                 logger.warn("Module passed in to helathcheck is NULL so not module check was performed.");
             } else {
                 module.getSession().getProcessor().checkActiveModules(failures);
+                // The directory pollers are not processor modules, so the check above does not cover them
+                module.getSession().checkDirectoryPollers(failures);
             }
         } catch (ComponentNotFoundException e) {
             failures.add("Error executing module check: " + e.getMessage());
