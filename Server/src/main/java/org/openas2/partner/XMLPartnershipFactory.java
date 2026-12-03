@@ -61,6 +61,12 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
 
     private Map<String, Object> partners;
 
+    /*
+     * Set once the factory has loaded at startup. Until then the server has not started, and
+     * Session.start() starts the pollers once everything is wired up, so they must not be started here.
+     */
+    private boolean initialized = false;
+
     private Logger logger = LoggerFactory.getLogger(XMLPartnershipFactory.class);
 
 
@@ -88,22 +94,44 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         super.init(session, parameters);
 
         refresh();
+        initialized = true;
     }
 
-    void refresh() throws OpenAS2Exception {
-        loadPartnershipsFile();
-        refreshConfig();
+    /**
+     * Reloads the partnerships from the file.
+     * <p>
+     * This holds the lock the partner and partnership commands take, for the whole reload. The
+     * document is not safe to use from two threads at once, even when both only read it: the
+     * nodes cache the position of the last child looked up, so a reload walking it while an API
+     * command did could be handed the wrong node. It then failed on a partnership that was
+     * correct in the file, reporting it as missing its sender or receiver, or loaded only some
+     * of the partnerships without any error, and it could leave the document unusable for every
+     * change made after it.
+     * <p>
+     * The new document only replaces the running one once all of it has loaded, so a reload
+     * that fails leaves the running partnerships, their pollers and the document the API
+     * commands change exactly as they were.
+     *
+     * @throws OpenAS2Exception - the file could not be read or one of its definitions could not be loaded
+     */
+    synchronized void refresh() throws OpenAS2Exception {
+        refreshConfig(loadPartnershipsFile());
     }
 
-
-    void loadPartnershipsFile() throws OpenAS2Exception {
+    /**
+     * Reads and parses the partnerships file without replacing the document in use.
+     *
+     * @return the parsed document
+     * @throws OpenAS2Exception - the file could not be read or parsed
+     */
+    Document loadPartnershipsFile() throws OpenAS2Exception {
         try (FileInputStream inputStream = new FileInputStream(getFilename())) {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
 
             DocumentBuilder parser = factory.newDocumentBuilder();
             Document document = parser.parse(inputStream);
             removeWhitespaceOnlyTextNodes(document);
-            setPartnershipsXml(document);
+            return document;
         } catch (Exception e) {
             throw new WrappedException(e);
         }
@@ -135,7 +163,17 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         }
     }
 
+    /**
+     * Reloads the partnerships from the document in use, after a command has changed it. The
+     * caller must hold this factory's lock, as the partner and partnership commands do.
+     *
+     * @throws OpenAS2Exception - one of the definitions could not be loaded
+     */
     void refreshConfig() throws OpenAS2Exception {
+        refreshConfig(getPartnershipsXml());
+    }
+
+    private void refreshConfig(Document doc) throws OpenAS2Exception {
         Map<String, Object> newPartners = new HashMap<String, Object>();
         List<Partnership> newPartnerships = new ArrayList<Partnership>();
         /* Parse the whole file before touching the running pollers. Anything that goes wrong
@@ -145,7 +183,7 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         List<Node> pollerNodes = new ArrayList<Node>();
         List<Partnership> pollerPartnerships = new ArrayList<Partnership>();
         try {
-            Element root = getPartnershipsXml().getDocumentElement();
+            Element root = doc.getDocumentElement();
             NodeList rootNodes = root.getChildNodes();
             Node rootNode;
             String nodeName;
@@ -169,9 +207,12 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
             throw new WrappedException(e);
         }
 
-        synchronized (this) {
-            setPartners(newPartners);
-            setPartnerships(newPartnerships);
+        // The caller holds this factory's lock, so nothing else is using the partnerships or the document
+        setPartnershipsXml(doc);
+        setPartners(newPartners);
+        setPartnerships(newPartnerships);
+        if (logger.isInfoEnabled()) {
+            logger.info("Loaded " + newPartners.size() + " partners and " + newPartnerships.size() + " partnerships from the partnerships file");
         }
 
         // The parsed config is good so now swap the pollers over to the new configuration
@@ -186,6 +227,19 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
                  */
                 logger.error("Failed to configure the directory poller for partnership " + partnership.getName() + ": " + org.openas2.util.Logging.getExceptionMsg(e), e);
             }
+        }
+        /*
+         * The pollers just created are not running. Once the server has started nothing else starts them:
+         * a change made through the API reloads the partnerships here, and it used to leave every
+         * partnership poller stopped until a reload of the partnerships file happened to start them
+         * again. When that reload failed, nothing was sent until the server was restarted.
+         */
+        startPollersIfRunning();
+    }
+
+    private void startPollersIfRunning() throws OpenAS2Exception {
+        if (initialized) {
+            getSession().startPartnershipPollers();
         }
     }
 
@@ -260,6 +314,8 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
         Partnership partnership = loadPartnership(partners, partnerships, node, true);
         if (partnership != null) {
             setupPartnershipPoller(node, partnership);
+            // A partnership added through the API must start sending straight away, as a reload would
+            startPollersIfRunning();
         }
     }
 
@@ -390,7 +446,7 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
      * @param attributes - the attributes to set, replacing the value of any that already exist
      * @throws OpenAS2Exception if the partner does not exist
      */
-    public void updatePartner(String name, Map<String, String> attributes) throws OpenAS2Exception {
+    public synchronized void updatePartner(String name, Map<String, String> attributes) throws OpenAS2Exception {
         Element partner = findNamedElement("partner", name);
         if (partner == null) {
             throw new OpenAS2Exception("Unknown partner name: " + name);
@@ -415,7 +471,7 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
      * @param receiverName - the partner to point the receiver at, or null to leave it alone
      * @throws OpenAS2Exception if the partnership, or a partner it is being pointed at, does not exist
      */
-    public void updatePartnership(String name, Map<String, String> attributes, Map<String, String> pollerConfig, String senderName, String receiverName) throws OpenAS2Exception {
+    public synchronized void updatePartnership(String name, Map<String, String> attributes, Map<String, String> pollerConfig, String senderName, String receiverName) throws OpenAS2Exception {
         Element partnership = findNamedElement("partnership", name);
         if (partnership == null) {
             throw new OpenAS2Exception("Partnership not found: " + name);
@@ -587,8 +643,11 @@ public class XMLPartnershipFactory extends BasePartnershipFactory implements Has
             @Override
             public void onConfigFileChanged() throws OpenAS2Exception {
                 logger.info("Partnerships file change detected. Starting refresh...");
-                refresh();
-                getSession().startPartnershipPollers();
+                // The pollers are tracked in a map the API commands change while holding this lock too
+                synchronized (XMLPartnershipFactory.this) {
+                    refresh();
+                    getSession().startPartnershipPollers();
+                }
                 logger.info("Partnerships file change detected - Partnerships Reloaded");
             }
         }.scheduleIfNeed(executor, new File(getFilename()), getRefreshInterval(), TimeUnit.SECONDS);

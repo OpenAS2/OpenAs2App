@@ -10,65 +10,30 @@ The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on
 ## NOTE: Testing covers Java 17 to 25.
 
 Version UNRELEASED
-===========================
 
 This is a bugfix release.
-1. Make the health check module report directory pollers that are not running. The pollers are not processor modules, so
+1. Fix a reload of the partnerships file sometimes failing on a partnership that is correct in the file, reporting it as
+   "missing a node entry" for its sender or receiver, after which every change made through the API could fail the same
+   way until the server was restarted. The reload read the partnerships while API commands were reading them on other
+   threads, which the XML document does not support even when every thread only reads it, and it replaced the document
+   the commands work on before checking that it had loaded. The reload now waits for any command in progress, and a
+   reload that fails leaves the running partnerships, their pollers and the document as they were. The number of
+   partners and partnerships loaded is now logged, since the same fault could also load only some of them without
+   reporting an error.
+2. Fix outbound sending stopping after a partner or partnership is changed through the API when the partnerships are
+   stored in the XML file. A change made through the API replaced every partnership directory poller with a new one that
+   was never started. Only the reload that followed, once the partnerships file was seen to have changed, started them
+   again, so every change paused sending for up to the file check interval, and when that reload failed nothing was sent
+   until the server was restarted. The pollers are now started as part of the change, and a partnership added through
+   the API starts polling straight away. Starting the pollers also no longer gives a poller that is already running a
+   second timer, which each reload of the partnerships file did to the pollers declared in config.xml.
+3. Make the health check module report directory pollers that are not running. The pollers are not processor modules, so
    the health check never looked at them, and a server that had stopped picking up files to send still passed it, which
    left a probe using it unable to restart the server. Each poller declared in a partnership or in config.xml is now
    checked, and one that is not running fails the health check with the partnership and the outbox folder it polls. Only
    whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
    system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
    probe should allow for a failure or two in a row before restarting the server.
-
-Version 4.15.0 2026-11-05
-===========================
-
-This is a minor enhancement and bugfix release.
-1. Fix the AS2 sender's "readtimeout" having no effect, and allow the send timeouts to be set per partnership. When
-   "sockettimeout" replaced "readtimeout" as the setting for how long to wait for a partner's response, the shipped
-   config.xml and the HowTo kept setting "readtimeout", which was then read and never applied, so sends always timed out
-   after 60 seconds whatever it said. "readtimeout" is honoured again as the socket timeout when "sockettimeout" is not
-   set. A partnership can also set its own "connecttimeout" and "sockettimeout" attributes, in milliseconds, so a slow
-   partner can be given longer without raising the timeout for every partner. Note that a "readtimeout" set in
-   openas2.properties now takes effect: the sample file sets module.AS2SenderModule.readtimeout=3000000, 50 minutes, so
-   check the value if your properties file was copied from it.
-2. Fix the Docker image failing to build, and run OpenAS2 in it as an unprivileged user instead of root (issue #367).
-   The image built on Java 11 but the project compiles for Java 17, so "docker build" failed with "invalid target
-   release: 17". Both stages now use Java 21. The server now runs as the user "openas2" (UID 1000, group 0), since it
-   is usually exposed to the internet. Volumes mounted for the config and data folders must be writable by that user:
-   see the upgrade notes in RELEASE-NOTES.md and the README.
-3. Fix message tracking records being left with an out of date state under load (issue #517). Each tracking event was
-   written to the database on a new thread of its own, and threads do not run in the order they are started, so when
-   several messages were being processed a message's events could be written out of order and an earlier state such as
-   "sending started" overwrite a later one such as "MDN received", leaving a delivered message recorded as still being
-   sent. The events are now written in order on one thread per tracking module, still without processing waiting on
-   the database, and shutting down waits for the events already queued so the record of what was just sent is not lost.
-
-Version 4.14.0 2026-10-13
-===========================
-
-This is a minor enhancement and bugfix release.
-1. Fix enabling the SSL trust keystore stopping every other HTTPS partner being trusted. The keystore replaced the
-   certificates the JVM trusts instead of adding to them, so trusting one partner through it stopped every partner with a
-   publicly issued certificate being trusted unless their root was imported into it as well. When an SSL trust keystore is
-   defined, a server is now trusted if either the keystore or the JVM trust store trusts it, with nothing further to
-   configure. This is also how to connect to a partner whose HTTPS server presents only its own certificate without the
-   intermediate that issued it, which fails with "PKIX path building failed": import the intermediate into the SSL trust
-   keystore, which is reloaded without a restart.
-2. Fix shutting down cutting off files part way through being sent, which is what happens on every restart of a container
-   or service. The shutdown hook only stopped the modules held by the processor, and the directory pollers are not among
-   them, so they were never stopped, and nothing waited for a send in progress: the process exited underneath it. The
-   file was left in the pending folder, never sent and never moved to the error folder if the transmission had not
-   started, and possibly received by the partner if it had. Shutting down, whether from a termination signal or the
-   "shutdown" command, now stops the pollers and the resender picking up new files, waits for the files already being
-   sent, and leaves files not yet started in the outbox to be sent after the restart. The wait is limited overall by the
-   new "shutdown_wait_seconds" property, 25 by default to stay inside the 30 seconds Kubernetes allows before killing the
-   process. When the server starts it also logs a warning for each file an earlier, cut off send left in the pending
-   folder, saying whether it was never transmitted and can be moved back to its outbox, or may have reached the partner
-   and should be checked before being sent again.
-3. Normalise poller directory paths iwhen loading to better ensure there is only one poller per directory.
-
 
 ## Upgrade Notes
  See the openAS2HowTo appendix for the general process on upgrading OpenAS2.

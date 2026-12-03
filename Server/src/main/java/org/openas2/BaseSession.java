@@ -12,6 +12,7 @@ import org.openas2.processor.ProcessorModule;
 import org.openas2.processor.receiver.DirectoryPollingModule;
 import org.openas2.processor.sender.InterruptedSendReport;
 import org.openas2.util.FileUtil;
+import org.openas2.util.Logging;
 import org.openas2.util.Properties;
 import org.openas2.util.XMLUtil;
 import org.w3c.dom.Node;
@@ -156,12 +157,39 @@ public abstract class BaseSession implements Session {
         polledDirectories.put(pollerDir, meta);
     }
 
+    /**
+     * Starts every directory poller that is not already running.
+     * <p>
+     * A poller that is already running is left alone. Starting one again gives it a second timer, and
+     * stopping it only cancels the newest, so the others carry on for as long as the server runs. This
+     * is called again after the partnerships are reloaded, when the pollers declared in config.xml are
+     * still running, so each reload used to give every one of them another timer.
+     * <p>
+     * A poller that fails to start is reported without stopping the rest starting.
+     *
+     * @throws OpenAS2Exception - the first poller that failed to start, once the rest have been started
+     */
     public void startPartnershipPollers() throws OpenAS2Exception {
+        OpenAS2Exception firstFailure = null;
         for (Map.Entry<String, Map<String, Object>> entry : polledDirectories.entrySet()) {
             Map<String, Object> meta = entry.getValue();
             DirectoryPollingModule poller = (DirectoryPollingModule) meta.get("pollerInstance");
+            if (poller.isRunning()) {
+                continue;
+            }
             LOGGER.trace("Starting directory poller:" + meta);
-            poller.start();
+            try {
+                poller.start();
+            } catch (OpenAS2Exception e) {
+                LOGGER.error("Failed to start the directory poller for " + meta.get("partnershipName") + " polling "
+                        + entry.getKey() + ": " + Logging.getExceptionMsg(e), e);
+                if (firstFailure == null) {
+                    firstFailure = e;
+                }
+            }
+        }
+        if (firstFailure != null) {
+            throw firstFailure;
         }
     }
 
