@@ -12,7 +12,6 @@ This is a bugfix release.
    reload that fails leaves the running partnerships, their pollers and the document as they were. The number of
    partners and partnerships loaded is now logged, since the same fault could also load only some of them without
    reporting an error.
-
 2. Fix outbound sending stopping after a partner or partnership is changed through the API when the partnerships are
    stored in the XML file. A change made through the API replaced every partnership directory poller with a new one that
    was never started. Only the reload that followed, once the partnerships file was seen to have changed, started them
@@ -20,6 +19,14 @@ This is a bugfix release.
    until the server was restarted. The pollers are now started as part of the change, and a partnership added through
    the API starts polling straight away. Starting the pollers also no longer gives a poller that is already running a
    second timer, which each reload of the partnerships file did to the pollers declared in config.xml.
+3. Make the health check module report directory pollers that are not running. The pollers are not processor modules, so
+   the health check never looked at them, and a server that had stopped picking up files to send still passed it, which
+   left a probe using it unable to restart the server. Each poller declared in a partnership or in config.xml is now
+   checked, and one that is not running fails the health check with the partnership and the outbox folder it polls. Only
+   whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
+   system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
+   probe should allow for a failure or two in a row before restarting the server.
+
 
 Version 4.15.0 2026-11-05
 ===========================

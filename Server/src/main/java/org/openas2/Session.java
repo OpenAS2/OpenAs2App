@@ -6,6 +6,7 @@ import org.openas2.partner.PartnershipFactory;
 import org.openas2.processor.Processor;
 import org.w3c.dom.Node;
 
+import java.util.List;
 import java.util.Map;
 
 
@@ -113,6 +114,15 @@ public interface Session {
     public void startPartnershipPollers() throws OpenAS2Exception;
     public void destroyPartnershipPollers(String configSourceFilter);
     public void destroyPartnershipPoller(String partnershipName);
+
+    /**
+     * Checks that every directory poller, whether declared in a partnership or in config.xml, is
+     * running, so the health check reports a server that has stopped picking up files to send.
+     *
+     * @param failures - a description of each poller found not running is added to this list
+     * @return true if every poller is running
+     */
+    public boolean checkDirectoryPollers(List<String> failures);
 
     /**
      * The first step of shutting down: stops the pollers and the resender taking on new work, then
