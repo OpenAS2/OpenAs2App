@@ -9,6 +9,18 @@ The release download file is: OpenAS2Server-4.15.0.zip
 The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on installing and using the application.
 ## NOTE: Testing covers Java 17 to 25.
 
+Version UNRELEASED
+===========================
+
+This is a bugfix release.
+1. Fix outbound sending stopping after a partner or partnership is changed through the API when the partnerships are
+   stored in the XML file. A change made through the API replaced every partnership directory poller with a new one that
+   was never started. Only the reload that followed, once the partnerships file was seen to have changed, started them
+   again, so every change paused sending for up to the file check interval, and when that reload failed nothing was sent
+   until the server was restarted. The pollers are now started as part of the change, and a partnership added through
+   the API starts polling straight away. Starting the pollers also no longer gives a poller that is already running a
+   second timer, which each reload of the partnerships file did to the pollers declared in config.xml.
+
 Version 4.15.0 2026-11-05
 ===========================
 
