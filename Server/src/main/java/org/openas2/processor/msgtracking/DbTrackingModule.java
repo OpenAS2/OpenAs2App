@@ -14,15 +14,18 @@ import org.openas2.params.ParameterParser;
 import org.openas2.util.DateUtil;
 
 import java.sql.Connection;
+import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 public class DbTrackingModule extends BaseMsgTrackingModule {
@@ -402,8 +405,65 @@ public class DbTrackingModule extends BaseMsgTrackingModule {
             dbHandler = new ExternalDBHandler();
         }
         dbHandler.start(jdbcConnectString, dbUser, dbPwd, getParameters());
+        upgradeSchema();
         isRunning = true;
 
+    }
+
+    /**
+     * Brings an existing tracking table up to date with the columns added after it was first released. A database
+     * created by an older version, including the prebuilt one shipped in the distribution, has no MDN_FILE_PATH
+     * column, so every MDN lookup and the MDN download endpoint fail ("Column MDN_FILE_PATH not found"). The
+     * embedded H2 database is altered in place; for an external database the statement to run is logged instead,
+     * since the column type and the right to alter the schema depend on the installation.
+     */
+    void upgradeSchema() {
+        String column = FIELDS.MDN_FILE_PATH;
+        try (Connection conn = dbHandler.getConnection()) {
+            DatabaseMetaData meta = conn.getMetaData();
+            if (!exists(meta, null) || exists(meta, column)) {
+                // No table yet (created from the DDL later) or already up to date
+                return;
+            }
+            String alter = "ALTER TABLE " + tableName + " ADD COLUMN " + column + " " + (useEmbeddedDB ? "LONGVARCHAR" : "VARCHAR(4096)");
+            if (useEmbeddedDB) {
+                try (Statement s = conn.createStatement()) {
+                    s.execute(alter);
+                }
+                logger.warn("Added the missing column " + column + " to the message tracking table " + tableName
+                        + " (the database was created by an older version). MDNs received before this are not linked to their file.");
+            } else {
+                logger.error("The message tracking table " + tableName + " has no " + column + " column, so MDN lookups and"
+                        + " downloads will fail. Add it with a statement suited to the database, for example: " + alter);
+            }
+        } catch (Exception e) {
+            logger.error("Could not check or upgrade the message tracking table " + tableName + ": " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * @param column - null to check the table itself
+     */
+    private boolean exists(DatabaseMetaData meta, String column) throws SQLException {
+        // Identifier case depends on the database (H2 stores unquoted names in upper case)
+        for (String table : new String[] {tableName, tableName.toUpperCase(Locale.ROOT), tableName.toLowerCase(Locale.ROOT)}) {
+            if (column == null) {
+                try (ResultSet rs = meta.getTables(null, null, table, null)) {
+                    if (rs.next()) {
+                        return true;
+                    }
+                }
+                continue;
+            }
+            for (String col : new String[] {column.toUpperCase(Locale.ROOT), column.toLowerCase(Locale.ROOT)}) {
+                try (ResultSet rs = meta.getColumns(null, null, table, col)) {
+                    if (rs.next()) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     public void stop() {
