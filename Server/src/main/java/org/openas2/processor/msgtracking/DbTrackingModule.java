@@ -17,6 +17,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -97,6 +98,30 @@ public class DbTrackingModule extends BaseMsgTrackingModule {
         return params;
     }
 
+    /**
+     * An asynchronous MDN can be received and processed before the thread that sent the message
+     * records that it is waiting for one (the partner answers before it returns the HTTP response to
+     * the POST, or very soon after). That late "await async MDN" state would overwrite the outcome the
+     * MDN already recorded and leave a delivered message shown as waiting for its MDN forever, so the
+     * state, its text and the status are left as they are when the MDN outcome is already stored.
+     */
+    private void keepOutcomeOfAnEarlierMdn(ResultSet existing, Map<String, String> map) throws SQLException {
+        if (!Message.MSG_STATE_MSG_SENT_AWAIT_ASYNC_MDN_RESPONSE.equals(map.get(FIELDS.STATE))) {
+            return;
+        }
+        String storedState = existing.getString(FIELDS.STATE);
+        if (storedState == null || !storedState.startsWith("msg_sent_mdn_")) {
+            return;
+        }
+        map.remove(FIELDS.STATE);
+        map.remove(FIELDS.STATE_MSG);
+        map.remove(FIELDS.STATUS);
+        if (logger.isInfoEnabled()) {
+            logger.info("The MDN was processed before the sender recorded that it was waiting for it; keeping state "
+                    + storedState + " for message " + map.get(FIELDS.MSG_ID));
+        }
+    }
+
     protected synchronized void persist(Message msg, Map<String, String> map) {
         String msgIdField = FIELDS.MSG_ID;
         String msgIdValue = map.get(msgIdField);
@@ -113,6 +138,9 @@ public class DbTrackingModule extends BaseMsgTrackingModule {
             if (logger.isTraceEnabled()) {
                 logger.trace(
                         "\t\t *** Tracking record found: " + isUpdate + "\n\t\t *** Tracking record metadata: " + meta);
+            }
+            if (isUpdate) {
+                keepOutcomeOfAnEarlierMdn(rs, map);
             }
             StringBuffer fieldStmt = new StringBuffer();
             StringBuffer valuesStmt = new StringBuffer();
