@@ -701,6 +701,19 @@ public class AS2Util {
     }
 
     /**
+     * Stores an MDN that reports a problem. Failing to store it must not change how the problem itself is
+     * handled (resend, state tracking), so a storage failure is only logged.
+     */
+    private static void storeMdnQuietly(Session session, AS2Message msg) {
+        try {
+            session.getProcessor().handle(StorageModule.DO_STOREMDN, msg, null);
+        } catch (Exception e) {
+            LoggerFactory.getLogger(AS2Util.class).error("Failed to store the MDN reporting a problem: "
+                    + org.openas2.util.Logging.getExceptionMsg(e) + msg.getLogMsgID(), e);
+        }
+    }
+
+    /**
      * Processing MDN sent from receiver. Unless the MDN cannot be extracted from the received HTTP packet, the
      * method will ensure all appropriate action is taken to handle any errors cleanly  and return a boolean
      * indicating whether the MDN was successfully extracted and processed.
@@ -842,13 +855,17 @@ public class AS2Util {
             if (logger.isErrorEnabled()) {
                 logger.error("Disposition exception processing MDN: " + de.getText() + msg.getLogMsgID());
             }
+            // Keep the negative MDN: it is the partner's evidence of the rejection, and storing it before
+            // tracking the state records its file path like a positive MDN's
+            storeMdnQuietly(session, msg);
             // A rejection naming a certificate problem may just mean a rotation is in progress, so
             // flag the fallback certificate for the resend before queueing it
             switchToFallbackCertificate(msg, de);
             // Hmmmm... Error may require manual intervention but keep
             // trying.... possibly change retry count to 1 or just fail????
-            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, de, true, false, isAsyncMDN);
-            msg.setOption("STATE", Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR);
+            boolean resendQueued = AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, de, true, false, isAsyncMDN);
+            msg.setOption("STATE", resendQueued ? Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR
+                    : Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR_NO_RESEND);
             msg.trackMsgState(session);
             return true;
         } catch (OpenAS2Exception oae) {
@@ -856,11 +873,14 @@ public class AS2Util {
             if (isAsyncMDN) {
                 HTTPUtil.sendHTTPResponse(out, HttpURLConnection.HTTP_OK, null);
             }
+            // The MDN was received and parsed (for example a MIC mismatch): keep it as evidence too
+            storeMdnQuietly(session, msg);
             OpenAS2Exception oae2 = new OpenAS2Exception("Message was sent but an error occured while receiving the MDN: " + org.openas2.util.Logging.getExceptionMsg(oae), oae);
             oae2.addSource(OpenAS2Exception.SOURCE_MESSAGE, msg);
             oae2.log();
-            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, oae2, true, false, isAsyncMDN);
-            msg.setOption("STATE", Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR);
+            boolean resendQueued = AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, oae2, true, false, isAsyncMDN);
+            msg.setOption("STATE", resendQueued ? Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR
+                    : Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR_NO_RESEND);
             msg.trackMsgState(session);
             return true;
         }

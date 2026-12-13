@@ -56,6 +56,7 @@ public interface Message extends Serializable {
     String MSG_STATE_MDN_RECEIVE_START = "mdn_receive_start";
     String MSG_STATE_MDN_ASYNC_RECEIVE_FAIL = "mdn_asyn_receive_fail";
     String MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR = "msg_sent_mdn_received_error";
+    String MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR_NO_RESEND = "msg_sent_mdn_received_error_no_resend";
     String MSG_STATE_MSG_SENT_MDN_PROCESSING_ERROR = "msg_sent_mdn_processing_error";
     String MSG_STATE_MSG_SENT_MDN_RECEIVED_OK = "msg_sent_mdn_received_ok";
     String MSG_STATE_MSG_SENT_AWAIT_ASYNC_MDN_RESPONSE = "msg_sent_await_async_mdn_response";
@@ -82,6 +83,7 @@ public interface Message extends Serializable {
             put(MSG_STATE_MDN_SEND_START, "Message received. MDN sending started");
             put(MSG_STATE_MDN_RECEIVE_START, "Message sent. MDN receiving started");
             put(MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR, "Message sent. Message MDN received indicates an error. Resend queued");
+            put(MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR_NO_RESEND, "Message sent. Message MDN received indicates an error. Not resent: retry limit reached or resends disabled");
             put(MSG_STATE_MSG_SENT_MDN_PROCESSING_ERROR, "Message sent and MDN received but error occurred processing MDN.");
             put(MSG_STATE_MSG_SENT_MDN_RECEIVED_OK, "Message sent. Message MDN success response received.");
             put(MSG_STATE_MSG_SENT_AWAIT_ASYNC_MDN_RESPONSE, "Message sent. await async MDN response.");
