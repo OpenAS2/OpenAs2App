@@ -547,6 +547,19 @@ public class AS2Util {
      * @throws OpenAS2Exception
      */
     public static boolean resend(Session session, Class<?> sourceClass, String how, Message msg, OpenAS2Exception cause, boolean useOriginalMsgObject, boolean keepOriginalData) throws OpenAS2Exception {
+        return resend(session, sourceClass, how, msg, cause, useOriginalMsgObject, keepOriginalData, false);
+    }
+
+    /**
+     * Same as {@link #resend(Session, Class, String, Message, OpenAS2Exception, boolean, boolean)}, plus:
+     *
+     * @param originalNotInHand - true when the passed in msg object is NOT the one that was sent, so the persisted
+     *                          original must be reloaded even on the first resend. This is the case for an
+     *                          asynchronous MDN: the message object is built by the MDN receiver and its data is
+     *                          the received MDN, not the payload. Without the reload the first resend would sign,
+     *                          encrypt and send the MDN to the partner instead of the original document.
+     */
+    public static boolean resend(Session session, Class<?> sourceClass, String how, Message msg, OpenAS2Exception cause, boolean useOriginalMsgObject, boolean keepOriginalData, boolean originalNotInHand) throws OpenAS2Exception {
         Logger logger = LoggerFactory.getLogger(AS2Util.class);
         int retries = Integer.parseInt((String)msg.getOption(ResenderModule.OPTION_RETRIES));
         int maxRetryCount = getMaxResendCount(session, msg);
@@ -575,9 +588,10 @@ public class AS2Util {
         // the resend flag to avoid file cleanup is not lost when this method exits and the original initiating
         // method of this cycle queries the msg object to check if it is ok to call file cleanup
         Message passed_in_msg = msg;
-        // The current "msg" object is the same is the persisted one if it is the first entry to the resend process
-        // so no need to retrieve from file system in that case
-        if (useOriginalMsgObject && retries > 0) {
+        // The current "msg" object is the same as the persisted one if it is the first entry to the resend process
+        // so no need to retrieve from file system in that case - unless the caller says the object in hand is not
+        // the one that was sent (asynchronous MDN: the object comes from the MDN receiver and carries the MDN)
+        if (useOriginalMsgObject && (retries > 0 || originalNotInHand)) {
             String pendingMsgObjFileName = msg.getAttribute(FileAttribute.MA_PENDINGFILE) + ".object";
 
             if (logger.isDebugEnabled()) {
@@ -739,7 +753,7 @@ public class AS2Util {
         } catch (MessagingException e1) {
             msg.setLogMsg("Failed to create mimebodypart from received MDN data for partnership " + mdn.getPartnership().getName() + ": " + org.openas2.util.Logging.getExceptionMsg(e1));
             logger.error(msg.getLogMsg(), e1);
-            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, new OpenAS2Exception(e1), true, false);
+            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, new OpenAS2Exception(e1), true, false, isAsyncMDN);
             return true;
         }
         CertificateFactory cFx = session.getCertificateFactory(CertificateFactory.COMPID_AS2_CERTIFICATE_FACTORY);
@@ -833,7 +847,7 @@ public class AS2Util {
             switchToFallbackCertificate(msg, de);
             // Hmmmm... Error may require manual intervention but keep
             // trying.... possibly change retry count to 1 or just fail????
-            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, de, true, false);
+            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, de, true, false, isAsyncMDN);
             msg.setOption("STATE", Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR);
             msg.trackMsgState(session);
             return true;
@@ -845,7 +859,7 @@ public class AS2Util {
             OpenAS2Exception oae2 = new OpenAS2Exception("Message was sent but an error occured while receiving the MDN: " + org.openas2.util.Logging.getExceptionMsg(oae), oae);
             oae2.addSource(OpenAS2Exception.SOURCE_MESSAGE, msg);
             oae2.log();
-            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, oae2, true, false);
+            AS2Util.resend(session, sourceClass, SenderModule.DO_SEND, msg, oae2, true, false, isAsyncMDN);
             msg.setOption("STATE", Message.MSG_STATE_MSG_SENT_MDN_RECEIVED_ERROR);
             msg.trackMsgState(session);
             return true;
