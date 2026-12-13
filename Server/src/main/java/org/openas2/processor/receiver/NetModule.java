@@ -315,7 +315,17 @@ public abstract class NetModule extends BaseReceiverModule {
                     conn.setSoLinger(true, 60);
                     connectionThreads.execute(new ConnectionHandler(getOwner(), conn));
                 } catch (IOException e) {
+                    if (isTerminated()) {
+                        // terminate() closed the listening socket to stop accept(): an orderly stop, not an error
+                        logger.debug("HTTP listener stopped: " + getName());
+                        break;
+                    }
                     logger.error("Failed transferring data over HTTP connection: " + e.getMessage(), e);
+                    if (socket.isClosed()) {
+                        // accept() on a closed socket fails at once, so looping would only repeat this error
+                        logger.error("HTTP listener socket closed unexpectedly, listener stopped: " + getName());
+                        break;
+                    }
                 }
             }
         }
