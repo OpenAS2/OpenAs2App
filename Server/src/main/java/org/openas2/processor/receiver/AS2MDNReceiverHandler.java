@@ -117,15 +117,22 @@ public class AS2MDNReceiverHandler implements NetModuleHandler {
                     msg.trackMsgState(getModule().getSession());
                 }
             } catch (Exception e) {
-                /* Processing of the MDN would have done extensive error handling so only log an error if the error
-                 * is an not OpenAS2 custom error.
+                /* Processing of the MDN does extensive error handling of its own, but always log the error here
+                 * since some OpenAS2 errors reach this point without having been logged.
                  */
                 if (!(e instanceof OpenAS2Exception)){
                     /*
                      * Something unexpected (assumes a resend was not successfully initiated)
                      */
-                    msg.setLogMsg("Unhandled error condition processing synchronous MDN. Message and associated files cleanup will be attempted but may be in an unknown state.");
+                    msg.setLogMsg("Unhandled error condition processing asynchronous MDN. Message and associated files cleanup will be attempted but may be in an unknown state.");
                     logger.error(msg.getLogMsg(), e);
+                } else {
+                    /*
+                     * Not every OpenAS2Exception is logged where it is thrown (for example a failure storing the MDN
+                     * is wrapped by the processor without logging) so log it here to ensure the cause is visible.
+                     */
+                    msg.setLogMsg("Error processing asynchronous MDN: " + org.openas2.util.Logging.getExceptionMsg(e));
+                    logger.error(msg.getLogMsg() + msg.getLogMsgID(), e);
                 }
                 // Logger significant msg state
                 msg.setOption("STATE", Message.MSG_STATE_MSG_SENT_MDN_PROCESSING_ERROR);
