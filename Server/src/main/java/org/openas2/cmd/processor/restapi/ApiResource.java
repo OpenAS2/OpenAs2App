@@ -52,6 +52,8 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import org.slf4j.LoggerFactory;
 
 /**
@@ -161,11 +163,30 @@ public class ApiResource {
         return output;
     }
 
+    /**
+     * The only actions that may be run with GET: they read state and change nothing. A GET can be triggered
+     * cross-site without any script (an image tag, a link) and the browser replays the Basic credentials it has
+     * cached for the API, so an action that changes state must not be reachable with GET (CSRF). Use POST, PUT,
+     * PATCH or DELETE for those.
+     */
+    static final Set<String> READ_ONLY_GET_ACTIONS = Set.of("list", "view", "filter", "data_charts", "mdnpath");
+
     @RolesAllowed({"ADMIN"})
     @GET
     @Path("/{resource}/{action}{id:(/[^/]+?)?}")
     @Produces(MediaType.APPLICATION_JSON)
     public Response getCommand(@PathParam("resource") String resource, @PathParam("action") @DefaultValue("list") String action, @PathParam("id") String itemId) throws Exception {
+        if (!READ_ONLY_GET_ACTIONS.contains(action.toLowerCase(Locale.ROOT))) {
+            CommandResult refused = new CommandResult(CommandResult.TYPE_ERROR, "The action \"" + action
+                    + "\" changes state and is not allowed with GET: use POST, PUT, PATCH or DELETE");
+            return Response.status(Response.Status.METHOD_NOT_ALLOWED)
+                    .entity(this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(refused))
+                    .type(MediaType.APPLICATION_JSON).build();
+        }
+        return runCommand(resource, action, itemId);
+    }
+
+    private Response runCommand(String resource, String action, String itemId) throws Exception {
         try {
             CommandResult output=null;
             // TODO: Figure out a better way to return proper JSON objects instead of this hack
@@ -287,7 +308,7 @@ public class ApiResource {
     @Path("/{resource}/{id}")
     @Produces(MediaType.APPLICATION_JSON)
     public Response deleteCommand(@PathParam("resource") String resource, @PathParam("id") String itemId) throws Exception {
-        return getCommand(resource, "delete", "/" + itemId);
+        return runCommand(resource, "delete", "/" + itemId);
     }
 
     @RolesAllowed({"ADMIN"})

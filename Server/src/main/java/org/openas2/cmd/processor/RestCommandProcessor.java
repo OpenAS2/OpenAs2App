@@ -21,7 +21,9 @@ import org.openas2.cmd.Command;
 import org.openas2.cmd.CommandResult;
 import org.openas2.cmd.processor.restapi.ApiResource;
 import org.openas2.cmd.processor.restapi.AuthenticationRequestFilter;
+import org.openas2.cmd.processor.restapi.CORSFilter;
 import org.openas2.cmd.processor.restapi.LoggerRequestFilter;
+import org.openas2.util.Properties;
 
 import java.io.IOException;
 import java.net.URI;
@@ -96,6 +98,9 @@ public class RestCommandProcessor extends BaseCommandProcessor {
             ApiResource.setProcessor(this);
             LoggerRequestFilter.setLogger(logger);
             AuthenticationRequestFilter.setCredentials(userId, password);
+            // Only the API's own origin and the origins listed here get CORS access (see CORSFilter)
+            CORSFilter.setAllowedOrigins(parameters.getOrDefault("cors_allowed_origins",
+                    Properties.getProperty(CORSFilter.ALLOWED_ORIGINS_PROP, "")));
             // Now needed to define packages in Jersey 3.0
             final ResourceConfig rc = new ResourceConfig();
             rc.packages("org.openas2.cmd.processor.restapi");
@@ -106,6 +111,7 @@ public class RestCommandProcessor extends BaseCommandProcessor {
             rc.register(JacksonFeature.class);
             //rc.registerClasses(LoggerRequestFilter.class);
             URI baseUri = URI.create(parameters.getOrDefault("baseuri", BASE_URI));
+            CORSFilter.setOwnOrigin(baseUri);
 
 
             logger.info("Creating and starting a new instance of grizzly http server");

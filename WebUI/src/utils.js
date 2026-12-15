@@ -142,9 +142,10 @@ const Utils = {
             console.log('Deleting',index);
             var list = await this.getList(resource);
             var item =list[index];
-            var url=store.state.server +  `/${resource}/delete/${item}`;
+            // DELETE, not GET: the API refuses state-changing actions on GET (CSRF)
+            var url=store.state.server +  `/${resource}/${encodeURIComponent(item)}`;
             try {
-                var response = await axios.get(url,{  auth: { username: store.state.username, password: store.state.password } });
+                var response = await axios.delete(url,{  auth: { username: store.state.username, password: store.state.password } });
                 if(response.data.type === 'OK') {
                     //var results=response.data.result;
                     return true;

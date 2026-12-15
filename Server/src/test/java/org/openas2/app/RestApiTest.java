@@ -1,6 +1,7 @@
 package org.openas2.app;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
+import org.apache.http.Header;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpStatus;
 import org.apache.http.NameValuePair;
@@ -10,7 +11,9 @@ import org.apache.http.client.CredentialsProvider;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.methods.HttpOptions;
 import org.apache.http.client.methods.HttpPost;
+import org.apache.http.client.methods.HttpRequestBase;
 import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClientBuilder;
@@ -46,6 +49,7 @@ import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.text.MatchesPattern.matchesPattern;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
 
 @TestInstance(Lifecycle.PER_CLASS)
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +64,8 @@ public class RestApiTest extends BaseServerSetup {
     private static String baseUrl = restHostAddr + "/api/";
     private static String authUser = "admin";
     private static String authPwd = "admin";
+    private static final String FOREIGN_ORIGIN = "https://attacker.example";
+    private static final String ALLOWED_ORIGIN = "https://webui.example:8443";
 
     @BeforeAll
     public void start_A_Server() throws Exception {
@@ -72,6 +78,7 @@ public class RestApiTest extends BaseServerSetup {
         fos.write(("restapi.command.processor.baseuri=" + restHostAddr + "\n").getBytes());
         fos.write(("restapi.command.processor.userid=" + authUser + "\n").getBytes());
         fos.write(("restapi.command.processor.password=" + authPwd + "\n").getBytes());
+        fos.write(("restapi.command.processor.cors_allowed_origins=" + ALLOWED_ORIGIN + "\n").getBytes());
         fos.close();
         System.setProperty(Properties.OPENAS2_PROPERTIES_FILE_PROP, openAS2PropertiesFile.getAbsolutePath());
         try {
@@ -220,5 +227,75 @@ public class RestApiTest extends BaseServerSetup {
         params.add(new BasicNameValuePair("0", TEST_PARTNER_NAME));
         String buffer = this.doPost("partner/delete", true, params);
         assertThat("Delete partnership via API ", buffer.replaceAll("[\\n\\r]+",  ":"), matchesPattern(".*\"type\"[ ]*:[ ]*\"OK\".*\"Stored partnerships\".*"));
+    }
+
+    /** Status, Access-Control-Allow-Origin (or null) and body of one request. */
+    private Object[] call(HttpRequestBase request, boolean withAuth) throws IOException {
+        HttpClientBuilder httpClientBuilder = HttpClientBuilder.create();
+        if (withAuth) {
+            httpClientBuilder = httpClientBuilder.setDefaultCredentialsProvider(getCredentials());
+        }
+        try (CloseableHttpClient httpClient = httpClientBuilder.build();
+             CloseableHttpResponse response = httpClient.execute(request)) {
+            Header allowOrigin = response.getFirstHeader("Access-Control-Allow-Origin");
+            HttpEntity entity = response.getEntity();
+            return new Object[] {response.getStatusLine().getStatusCode(), allowOrigin == null ? null : allowOrigin.getValue(),
+                    entity != null ? EntityUtils.toString(entity) : ""};
+        }
+    }
+
+    @Test
+    public void shouldRespondWith_J_GetCannotChangeState() throws Exception {
+        // A GET can be triggered cross-site by an image tag and the browser replays cached Basic credentials
+        Object[] result = call(new HttpGet(baseUrl + "partnership/delete/MyCompany-to-PartnerA"), true);
+        assertThat("A state-changing action must be refused on GET", result[0], equalTo(HttpStatus.SC_METHOD_NOT_ALLOWED));
+        assertThat("The partnership must still exist", this.doGet("partnership/list", true), containsString("MyCompany-to-PartnerA"));
+    }
+
+    @Test
+    public void shouldRespondWith_K_ForeignOriginRefused() throws Exception {
+        HttpGet get = new HttpGet(baseUrl + "partner/list");
+        get.setHeader("Origin", FOREIGN_ORIGIN);
+        Object[] result = call(get, true);
+        assertThat("A request from a foreign origin must be refused", result[0], equalTo(HttpStatus.SC_FORBIDDEN));
+        assertThat("A foreign origin must get no CORS access", result[1], nullValue());
+
+        HttpPost post = new HttpPost(baseUrl + "partnership/delete/MyCompany-to-PartnerA");
+        post.setHeader("Origin", FOREIGN_ORIGIN);
+        post.setHeader("Content-Type", "application/x-www-form-urlencoded");
+        result = call(post, true);
+        assertThat("A cross-site form POST must be refused", result[0], equalTo(HttpStatus.SC_FORBIDDEN));
+        assertThat("The partnership must still exist", this.doGet("partnership/list", true), containsString("MyCompany-to-PartnerA"));
+    }
+
+    @Test
+    public void shouldRespondWith_L_ForeignPreflightRefused() throws Exception {
+        HttpOptions preflight = new HttpOptions(baseUrl + "partner/list");
+        preflight.setHeader("Origin", FOREIGN_ORIGIN);
+        preflight.setHeader("Access-Control-Request-Method", "GET");
+        preflight.setHeader("Access-Control-Request-Headers", "authorization");
+        Object[] result = call(preflight, false);
+        assertThat("A preflight from a foreign origin must be refused", result[0], equalTo(HttpStatus.SC_FORBIDDEN));
+        assertThat("A foreign origin must get no CORS access", result[1], nullValue());
+    }
+
+    @Test
+    public void shouldRespondWith_M_AllowedOriginsStillWork() throws Exception {
+        HttpOptions preflight = new HttpOptions(baseUrl + "partner/list");
+        preflight.setHeader("Origin", ALLOWED_ORIGIN);
+        preflight.setHeader("Access-Control-Request-Method", "GET");
+        Object[] result = call(preflight, false);
+        assertThat("A configured origin must pass the preflight", result[0], equalTo(HttpStatus.SC_OK));
+        assertThat(result[1], equalTo(ALLOWED_ORIGIN));
+
+        HttpGet get = new HttpGet(baseUrl + "partner/list");
+        get.setHeader("Origin", ALLOWED_ORIGIN);
+        result = call(get, true);
+        assertThat("A configured origin must be served", result[0], equalTo(HttpStatus.SC_OK));
+        assertThat(result[1], equalTo(ALLOWED_ORIGIN));
+
+        HttpGet sameOrigin = new HttpGet(baseUrl + "partner/list");
+        sameOrigin.setHeader("Origin", restHostAddr);
+        assertThat("The API's own origin must be served", call(sameOrigin, true)[0], equalTo(HttpStatus.SC_OK));
     }
 }
