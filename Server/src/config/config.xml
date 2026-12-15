@@ -72,7 +72,7 @@
                msg_tracking.jdbc_driver="org.h2.Driver"
                msg_tracking.jdbc_connect_string="jdbc:h2:$component.db_directory$/$component.db_name$"
                msg_tracking.sql_escape_character="'"
-               msg_tracking.tcp_server_start="true"
+               msg_tracking.tcp_server_start="false"
                msg_tracking.tcp_server_port="9092"
                msg_tracking.tcp_server_password="openas2"
                reject_unsigned_messages="false"

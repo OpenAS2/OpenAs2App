@@ -26,6 +26,11 @@ public class EmbeddedDBHandler extends DbTrackingModule implements IDBHandler {
 
     private Server server = null;
 
+    /** @return the H2 TCP server, or null when it was not started */
+    Server getTcpServer() {
+        return server;
+    }
+
     private String connectString = "jdbc:h2:file:DB/openas2";
 
     public void createConnectionPool(String connectString, String userName, String pwd) throws OpenAS2Exception {
@@ -41,7 +46,9 @@ public class EmbeddedDBHandler extends DbTrackingModule implements IDBHandler {
     public void start(String connectString, String userName, String pwd, Map<String, String> params) throws OpenAS2Exception {
         createConnectionPool(connectString, userName, pwd);
         String isStartSrvr = params.get(PARAM_TCP_SERVER_START);
-        if (isStartSrvr == null || "true".equalsIgnoreCase(isStartSrvr)) {
+        // Only on request: the TCP server opens the tracking database, with its administrator account, to other
+        // processes, and with tcp_server_allow_others to other hosts
+        if ("true".equalsIgnoreCase(isStartSrvr)) {
             String tcpPort = params.get(PARAM_TCP_SERVER_PORT);
             if (tcpPort == null || tcpPort.length() < 1) {
                 tcpPort = "9092";
@@ -59,7 +66,16 @@ public class EmbeddedDBHandler extends DbTrackingModule implements IDBHandler {
             Logger logger = LoggerFactory.getLogger(getName());
             logger.info("Using JDBC driver: " + driver.getClass().getName());
             try {
-                server = Server.createTcpServer("-tcpPort", tcpPort, "-tcpPassword", tcpPwd, "-baseDir", dbDirectory, "-tcpAllowOthers").start();
+                boolean allowOthers = "true".equalsIgnoreCase(params.get(PARAM_TCP_SERVER_ALLOW_OTHERS));
+                if (allowOthers) {
+                    logger.warn("The H2 TCP server accepts connections from other hosts (" + PARAM_TCP_SERVER_ALLOW_OTHERS
+                            + "=true): anyone who can reach port " + tcpPort + " and knows the database credentials can read"
+                            + " and change the tracking database and, as its administrator, run code on this host. Restrict"
+                            + " the port and do not keep the default credentials.");
+                    server = Server.createTcpServer("-tcpPort", tcpPort, "-tcpPassword", tcpPwd, "-baseDir", dbDirectory, "-tcpAllowOthers").start();
+                } else {
+                    server = Server.createTcpServer("-tcpPort", tcpPort, "-tcpPassword", tcpPwd, "-baseDir", dbDirectory).start();
+                }
             } catch (SQLException e) {
                 throw new OpenAS2Exception("Failed to start TCP server", e);
             }

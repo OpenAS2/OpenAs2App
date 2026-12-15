@@ -32,6 +32,8 @@ public class DbTrackingModule extends BaseMsgTrackingModule {
     public static final String PARAM_TCP_SERVER_START = "tcp_server_start";
     public static final String PARAM_TCP_SERVER_PORT = "tcp_server_port";
     public static final String PARAM_TCP_SERVER_PWD = "tcp_server_password";
+    /** Lets the H2 TCP server accept connections from other hosts (it only accepts local ones otherwise). */
+    public static final String PARAM_TCP_SERVER_ALLOW_OTHERS = "tcp_server_allow_others";
     public static final String PARAM_DB_USER = "db_user";
     public static final String PARAM_DB_PWD = "db_pwd";
     public static final String PARAM_DB_NAME = "db_name";
