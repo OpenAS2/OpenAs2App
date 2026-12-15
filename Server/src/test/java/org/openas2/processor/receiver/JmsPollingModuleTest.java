@@ -244,13 +244,16 @@ public class JmsPollingModuleTest {
 
         @Override
         protected Message processDocument(File fileToSend, String filename) throws OpenAS2Exception {
-            processCount.incrementAndGet();
-            capturedFilename = filename;
-            capturedRouting = getSenderReceiverDefaults(null);
             try {
+                capturedFilename = filename;
+                capturedRouting = getSenderReceiverDefaults(null);
                 capturedContent = Files.readAllBytes(fileToSend.toPath());
             } catch (IOException e) {
                 throw new OpenAS2Exception(e);
+            } finally {
+                // Counted last: the tests wait on this count and then read the captured fields, so a
+                // count that is visible before the fields are set lets them read null.
+                processCount.incrementAndGet();
             }
             AS2Message msg = new AS2Message();
             msg.setOption("STATE", stateToReturn);
