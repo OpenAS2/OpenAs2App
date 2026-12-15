@@ -1,17 +1,18 @@
 #              OpenAS2 Server
-#              Version 4.15.0
+#              Version 4.16.0
 #              RELEASE NOTES
 -----
-The OpenAS2 project is pleased to announce the release of OpenAS2 4.15.0
+The OpenAS2 project is pleased to announce the release of OpenAS2 4.16.0
 
-The release download file is: OpenAS2Server-4.15.0.zip
+The release download file is: OpenAS2Server-4.16.0.zip
 
 The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on installing and using the application.
-## NOTE: Testing covers Java 17 to 25.
+## NOTE: Testing covers Java 17 to 26.
 
-Version UNRELEASED
+Version 4.16.0 2026-12-15
+===========================
 
-This is a bugfix release.
+This is a minor enhancement and bugfix release.
 1. Fix a reload of the partnerships file sometimes failing on a partnership that is correct in the file, reporting it as
    "missing a node entry" for its sender or receiver, after which every change made through the API could fail the same
    way until the server was restarted. The reload read the partnerships while API commands were reading them on other
@@ -34,6 +35,14 @@ This is a bugfix release.
    whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
    system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
    probe should allow for a failure or two in a row before restarting the server.
+4. Resend after an asynchronous MDN response fails sends the MDN instead of the original document
+5. Add the missing MDN_FILE_PATH column to an existing tracking table on start
+6. Store error MDN responses and record when an MDN error is not resent.
+7. Store the MDN outcome when the "await async MDN" state is tracked after the MDN arrived.
+8. Log an orderly stop of the HTTP listeners at DEBUG instead of ERROR level.
+9. Log MDN processing errors that were silently droppedi - some exceptions ommitted to log the exception..
+10. Change default configuration so it does not expose the H2 tracking database to the network with known administrator credentials.
+11. Prevent GET actions from modifying data in the user interface API and provide control of CORS origins..
 
 ## Upgrade Notes
  See the openAS2HowTo appendix for the general process on upgrading OpenAS2.

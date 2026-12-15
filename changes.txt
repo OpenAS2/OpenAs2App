@@ -1,9 +1,9 @@
 **IMPORTANT NOTE**: Please review upgrade notes in the RELEASE-NOTES.md if you are upgrading
 
-Version UNRELEASED
+Version 4.16.0 2026-12-15
 ===========================
 
-This is a bugfix release.
+This is a minor enhancement and bugfix release.
 1. Fix a reload of the partnerships file sometimes failing on a partnership that is correct in the file, reporting it as
    "missing a node entry" for its sender or receiver, after which every change made through the API could fail the same
    way until the server was restarted. The reload read the partnerships while API commands were reading them on other
@@ -26,6 +26,14 @@ This is a bugfix release.
    whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
    system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
    probe should allow for a failure or two in a row before restarting the server.
+4. Resend after an asynchronous MDN response fails sends the MDN instead of the original document
+5. Add the missing MDN_FILE_PATH column to an existing tracking table on start
+6. Store error MDN responses and record when an MDN error is not resent.
+7. Store the MDN outcome when the "await async MDN" state is tracked after the MDN arrived.
+8. Log an orderly stop of the HTTP listeners at DEBUG instead of ERROR level.
+9. Log MDN processing errors that were silently droppedi - some exceptions ommitted to log the exception..
+10. Change default configuration so it does not expose the H2 tracking database to the network with known administrator credentials.
+11. Prevent GET actions from modifying data in the user interface API and provide control of CORS origins..
 
 
 Version 4.15.0 2026-11-05
