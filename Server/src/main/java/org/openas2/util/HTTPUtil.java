@@ -9,6 +9,7 @@ import org.apache.http.auth.AuthScope;
 import org.apache.http.auth.UsernamePasswordCredentials;
 import org.apache.http.client.AuthCache;
 import org.apache.http.client.CredentialsProvider;
+import org.apache.http.client.config.CookieSpecs;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.protocol.HttpClientContext;
 import org.apache.http.impl.client.BasicAuthCache;
@@ -635,6 +636,9 @@ public class HTTPUtil {
         String connectTimeOutStr = (String) options.get(PARAM_CONNECT_TIMEOUT);
         String socketTimeOutStr = (String) options.get(PARAM_SOCKET_TIMEOUT);
         RequestConfig.Builder rcBuilder = RequestConfig.custom();
+        // The standard (RFC 6265) cookie spec parses the Expires format sent by load balancers such as AWS ALB
+        // which the default spec rejects with an "Invalid cookie header" warning
+        rcBuilder.setCookieSpec(CookieSpecs.STANDARD);
         if (connectTimeOutStr != null) {
             rcBuilder.setConnectTimeout(Integer.parseInt(connectTimeOutStr));
         }

@@ -78,7 +78,9 @@ public abstract class BaseStorageModule extends BaseProcessorModule implements S
         // make sure the parent directories exist
         File file = new File(filename);
         File parentDir = file.getParentFile();
-        parentDir.mkdirs();
+        if (parentDir != null && !parentDir.exists() && !parentDir.mkdirs() && !parentDir.exists()) {
+            throw new IOException("Could not create directory: " + parentDir.getAbsolutePath());
+        }
 
         return file;
 
