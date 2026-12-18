@@ -105,6 +105,9 @@ public class RestApiOidcTest extends BaseServerSetup {
         } finally {
             provider.stop(0);
             System.clearProperty(Properties.OPENAS2_PROPERTIES_FILE_PROP);
+            // The properties are held for the whole JVM: leave no OIDC settings or roles behind for later tests
+            Properties.getProperties().keySet().removeIf(key -> key.startsWith("restapi.command.processor.oidc_")
+                    || key.startsWith(ApiPermissions.ROLE_PROPERTY_PREFIX));
         }
     }
 

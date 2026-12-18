@@ -8,11 +8,14 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openas2.OpenAS2Exception;
 import org.openas2.cmd.processor.restapi.ApiAuthenticator;
 import org.openas2.cmd.processor.restapi.BasicAuthenticator;
 import org.openas2.cmd.processor.restapi.OidcAuthenticator;
+import org.openas2.util.Properties;
 
 /**
  * Verifies which ways of authenticating the REST API accepts for its settings: the administrator's Basic login on
@@ -20,6 +23,24 @@ import org.openas2.cmd.processor.restapi.OidcAuthenticator;
  * the Basic login turned off when asked.
  */
 public class RestApiAuthenticatorsTest {
+
+    private final Map<String, String> savedProperties = new HashMap<String, String>();
+
+    /*
+     * The settings fall back to the OpenAS2 properties, which are held for the whole JVM and keep whatever earlier
+     * tests loaded (another test's OIDC settings, for one), so each test here starts without any REST API property.
+     */
+    @BeforeEach
+    public void clearRestApiProperties() {
+        savedProperties.putAll(Properties.getProperties());
+        Properties.getProperties().keySet().removeIf(key -> key.startsWith(RestCommandProcessor.PROPERTY_PREFIX));
+    }
+
+    @AfterEach
+    public void restoreProperties() {
+        Properties.getProperties().clear();
+        Properties.getProperties().putAll(savedProperties);
+    }
 
     @Test
     public void onlyTheAdministratorLoginIsAcceptedByDefault() throws Exception {
