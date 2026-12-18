@@ -18,6 +18,7 @@ public class ApiPrincipal implements Principal {
     private final String name;
     private final String authMethod;
     private final Set<String> permissions;
+    private final String subject;
 
     /**
      * @param name - the user name to report, as supplied by the authentication method
@@ -25,9 +26,20 @@ public class ApiPrincipal implements Principal {
      * @param permissions - the permissions granted, as named in {@link ApiPermissions}
      */
     public ApiPrincipal(String name, String authMethod, Set<String> permissions) {
+        this(name, authMethod, permissions, name);
+    }
+
+    /**
+     * @param name - the user name to report, as supplied by the authentication method
+     * @param authMethod - how the caller authenticated, for example {@link #AUTH_BASIC}
+     * @param permissions - the permissions granted, as named in {@link ApiPermissions}
+     * @param subject - the identifier of the caller that never changes, where it differs from a name that can
+     */
+    public ApiPrincipal(String name, String authMethod, Set<String> permissions, String subject) {
         this.name = name;
         this.authMethod = authMethod;
         this.permissions = Collections.unmodifiableSet(new LinkedHashSet<String>(permissions));
+        this.subject = subject == null ? name : subject;
     }
 
     @Override
@@ -40,6 +52,13 @@ public class ApiPrincipal implements Principal {
      */
     public String getAuthMethod() {
         return authMethod;
+    }
+
+    /**
+     * @return the identifier of the caller that never changes, which is the name if there is no other
+     */
+    public String getSubject() {
+        return subject;
     }
 
     /**

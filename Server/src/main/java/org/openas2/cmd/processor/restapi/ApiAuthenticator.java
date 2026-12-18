@@ -19,6 +19,14 @@ public interface ApiAuthenticator {
     String getChallenge();
 
     /**
+     * @param credentialsRejected - true if the request carried credentials of this scheme that were refused
+     * @return the WWW-Authenticate challenge to send with a 401, which may say why the credentials were refused
+     */
+    default String getChallenge(boolean credentialsRejected) {
+        return getChallenge();
+    }
+
+    /**
      * @param credentials - what follows the scheme in the Authorization header, trimmed
      * @param request - the request, so an authenticator can record what a refused caller offered
      * @return the caller, or null if the credentials are malformed or not valid

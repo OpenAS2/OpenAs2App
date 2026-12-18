@@ -46,6 +46,20 @@ This is a security enhancement and bugfix release.
    partnership's attributes choose the folders it reads and the URL it sends to. Any authenticated caller can ask for
    the version. A role granting an unknown permission stops the server starting. Nothing changes for an existing
    installation: the userid/password login is the administrator and keeps every permission.
+4. Accept OAuth 2.0 bearer tokens from an OpenID Connect provider on the REST API, so each user can sign in with their
+   own account (for example in Microsoft Entra ID, Keycloak, Okta or Auth0) and get only the permissions of the roles in
+   their token. Set "restapi.command.processor.oidc_enabled=true" with the provider's issuer URL ("oidc_issuer") and the
+   audience the tokens are issued for ("oidc_audience"); the provider's signing keys are found through its discovery
+   document, or set with "oidc_jwks_uri". A token is accepted only if it is a JWT signed with one of the provider's
+   keys by an asymmetric algorithm, issued by that issuer for that audience, and within its validity period, allowing
+   "oidc_clock_skew_seconds" (default 60) for clock differences. The role names are read from "oidc_roles_claim"
+   (default "roles", which is where Entra puts app roles; several claims can be listed, and a dotted path such as
+   "realm_access.roles" reads a nested claim). The audit log records the user name from "oidc_username_claim" (default
+   "preferred_username") and the unchanging identifier from "oidc_subject_claim" (default "sub"; use "oid" for Entra).
+   The keys are cached and fetched again when the provider rotates them. If the provider cannot be reached at startup
+   the server still starts and bearer tokens are refused until it can be. The userid/password login keeps working
+   alongside tokens as the administrator and can be turned off with "restapi.command.processor.basic_auth_enabled=false".
+   This adds the nimbus-jose-jwt library.
 
 Version 4.16.0 2026-12-15
 ===========================

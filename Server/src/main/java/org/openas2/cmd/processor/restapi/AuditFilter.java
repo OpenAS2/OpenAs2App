@@ -62,7 +62,7 @@ public class AuditFilter implements ContainerResponseFilter {
         }
         int status = response.getStatus();
         String result = result(request, status);
-        String line = "user=" + value(user(request)) + " auth=" + value(authMethod(request))
+        String line = "user=" + value(user(request)) + subject(request) + " auth=" + value(authMethod(request))
                 + " method=" + value(request.getMethod()) + " " + target(request)
                 + " result=" + result + " status=" + status;
         if (RESULT_UNAUTHENTICATED.equals(result) || RESULT_DENIED.equals(result)) {
@@ -97,6 +97,22 @@ public class AuditFilter implements ContainerResponseFilter {
         }
         Object attempted = request.getProperty(ATTEMPTED_USER_PROPERTY);
         return attempted == null ? "-" : attempted.toString();
+    }
+
+    /**
+     * The caller's unchanging identifier, when it is not the user name: a user name can be changed or reused but
+     * the subject (for example the object ID of an Entra user) cannot.
+     */
+    private static String subject(ContainerRequestContext request) {
+        SecurityContext context = request.getSecurityContext();
+        Principal principal = context == null ? null : context.getUserPrincipal();
+        if (principal instanceof ApiPrincipal) {
+            ApiPrincipal caller = (ApiPrincipal) principal;
+            if (caller.getSubject() != null && !caller.getSubject().equals(caller.getName())) {
+                return " sub=" + value(caller.getSubject());
+            }
+        }
+        return "";
     }
 
     private static String authMethod(ContainerRequestContext request) {
