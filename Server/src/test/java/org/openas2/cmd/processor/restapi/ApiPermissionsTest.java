@@ -38,6 +38,11 @@ public class ApiPermissionsTest {
         ApiPermissions.configureRoles(Collections.<String, String>emptyMap());
     }
 
+    /** Commands deliberately kept for an administrator, with the reason. */
+    private static final Set<String> ADMIN_ONLY = Set.of(
+            // reads a file named by the caller from the server's disk
+            "cert import");
+
     @Test
     public void everyShippedCommandHasAPermissionOfItsOwn() throws Exception {
         // A command added to commands.xml without a permission would only be usable by an administrator
@@ -51,6 +56,11 @@ public class ApiPermissionsTest {
                 String className = ((Element) commands.item(j)).getAttribute("classname");
                 BaseCommand command = (BaseCommand) Class.forName(className).getDeclaredConstructor().newInstance();
                 String required = ApiPermissions.required(group.getAttribute("name"), command.getDefaultName());
+                if (ADMIN_ONLY.contains(group.getAttribute("name") + " " + command.getDefaultName())) {
+                    assertEquals(ApiPermissions.ALL, required, className + " must stay for an administrator only");
+                    checked++;
+                    continue;
+                }
                 assertNotEquals(ApiPermissions.ALL, required,
                         group.getAttribute("name") + " " + command.getDefaultName() + " (" + className + ") has no permission of its own");
                 assertTrue(required.startsWith(group.getAttribute("name") + ":"),
@@ -70,6 +80,8 @@ public class ApiPermissionsTest {
         }
         assertEquals(ApiPermissions.PARTNER_READ, ApiPermissions.required("partner", "filter"));
         assertEquals(ApiPermissions.CERT_WRITE, ApiPermissions.required("cert", "clear"));
+        assertEquals(ApiPermissions.CERT_WRITE, ApiPermissions.required("cert", "importbystream"), "uploading a certificate");
+        assertEquals(ApiPermissions.ALL, ApiPermissions.required("cert", "import"), "opening a file on the server");
         assertEquals(ApiPermissions.CERT_WRITE, ApiPermissions.required("cert", "update"), "PATCH replaces a certificate");
         assertEquals(ApiPermissions.MESSAGES_READ, ApiPermissions.required("messages", "mdn"), "the MDN download");
         assertEquals(ApiPermissions.LOG_WRITE, ApiPermissions.required("log", "setlevel"));

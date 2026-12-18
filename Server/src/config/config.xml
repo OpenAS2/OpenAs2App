@@ -115,6 +115,10 @@
           restapi.command.processor.role.Admin=*
         Permissions: cert:read, cert:write, partner:read, partner:write, partnership:read, partnership:write,
         messages:read, log:write, and * for all of them. An unknown permission stops the server starting.
+        Any authenticated caller can ask for the version (GET /api). "cert import", which opens a file on the
+        server, needs *. Grant partner:write, partnership:write and cert:write only to people you would trust
+        with the server: a partnership's attributes choose the folders it reads files from and the URL it
+        sends them to, and the certificates decide whom messages are trusted from.
         Every request is written to the "OpenAS2.audit" logger (see logback.xml).
       -->
       <commandProcessor classname="org.openas2.cmd.processor.RestCommandProcessor"
