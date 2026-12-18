@@ -15,6 +15,7 @@ import org.openas2.processor.ProcessorModule;
 import org.openas2.processor.msgtracking.DbTrackingModule;
 import org.openas2.processor.msgtracking.TrackingModule;
 import org.openas2.util.AS2Util;
+import org.glassfish.jersey.server.ContainerRequest;
 
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.Consumes;
@@ -40,10 +41,12 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Request;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.core.UriInfo;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.security.KeyStore;
+import java.security.Principal;
 import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -81,6 +84,10 @@ public class ApiResource {
     UriInfo ui;
     @Context
     Request request;
+    @Context
+    ContainerRequest containerRequest;
+    @Context
+    SecurityContext securityContext;
     private final ObjectMapper mapper;
     
     public ApiResource() {
@@ -90,7 +97,7 @@ public class ApiResource {
         mapper.enable(SerializationFeature.INDENT_OUTPUT);
     }
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @GET
     @Produces(MediaType.APPLICATION_JSON)
     public CommandResult getVersion() {
@@ -171,7 +178,7 @@ public class ApiResource {
      */
     static final Set<String> READ_ONLY_GET_ACTIONS = Set.of("list", "view", "filter", "data_charts", "mdnpath");
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @GET
     @Path("/{resource}/{action}{id:(/[^/]+?)?}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -187,6 +194,10 @@ public class ApiResource {
     }
 
     private Response runCommand(String resource, String action, String itemId) throws Exception {
+        Response refused = refuseUnlessPermitted(resource, action);
+        if (refused != null) {
+            return refused;
+        }
         try {
             CommandResult output=null;
             // TODO: Figure out a better way to return proper JSON objects instead of this hack
@@ -195,8 +206,7 @@ public class ApiResource {
             } else {
                 output = processRequest(resource, action, itemId, null);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
@@ -205,12 +215,16 @@ public class ApiResource {
 
     }
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @POST
     @Path("/{resource}/{action}{id:(/[^/]+?)?}")
     @Produces(MediaType.APPLICATION_JSON)
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     public Response postCommand(@PathParam("resource") String resource, @PathParam("action") @DefaultValue("list") String action, @PathParam("id") String itemId, MultivaluedMap<String, String> formParams) throws Exception {
+        Response refused = refuseUnlessPermitted(resource, action);
+        if (refused != null) {
+            return refused;
+        }
         try {
             CommandResult output=null;
             // TODO: Figure out a better way to return proper JSON objects instead of this hack
@@ -221,8 +235,7 @@ public class ApiResource {
             } else {
                 output = processRequest(resource, action, itemId, formParams);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
@@ -243,12 +256,16 @@ public class ApiResource {
      * @param formParams - the attributes to set, or for a certificate the "data" field
      * @return the command result as JSON
      */
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @PATCH
     @Path("/{resource}/{id}")
     @Produces(MediaType.APPLICATION_JSON)
     @Consumes(MediaType.APPLICATION_FORM_URLENCODED)
     public Response patchCommand(@PathParam("resource") String resource, @PathParam("id") String itemId, MultivaluedMap<String, String> formParams) throws Exception {
+        Response refused = refuseUnlessPermitted(resource, "update");
+        if (refused != null) {
+            return refused;
+        }
         try {
             if (itemId == null || itemId.trim().length() == 0) {
                 CommandResult error = new CommandResult(CommandResult.TYPE_ERROR, "The name of the item to update must be supplied.");
@@ -286,15 +303,14 @@ public class ApiResource {
                  */
                 output = processRequest(resource, "update", "/" + itemId, formParams);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
         }
     }
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @PUT
     @Path("/{resource}/{id}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -303,7 +319,7 @@ public class ApiResource {
         return postCommand(resource, "add", "/" + itemId, formParams);
     }
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @DELETE
     @Path("/{resource}/{id}")
     @Produces(MediaType.APPLICATION_JSON)
@@ -311,7 +327,7 @@ public class ApiResource {
         return runCommand(resource, "delete", "/" + itemId);
     }
 
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @HEAD
     @Path("/{resource}{action:(/[^/]+?)?}{id:(/[^/]+?)?}")
     public Response headCommand(@PathParam("resource") String resource) {
@@ -330,11 +346,15 @@ public class ApiResource {
      * @param msgId - the AS2 message ID of the message the MDN was returned for, URL encoded
      * @return the MDN file as an attachment, or a JSON error result
      */
-    @RolesAllowed({"ADMIN"})
+    @RolesAllowed({ApiSecurityContext.API_USER_ROLE})
     @GET
     @Path("/messages/mdn/{msgId}")
     @Produces({MediaType.APPLICATION_OCTET_STREAM, MediaType.APPLICATION_JSON})
     public Response downloadMdn(@PathParam("msgId") String msgId) throws Exception {
+        Response refused = refuseUnlessPermitted("messages", "mdn");
+        if (refused != null) {
+            return refused;
+        }
         try {
             if (msgId == null || msgId.trim().length() == 0) {
                 return errorResponse(400, "An AS2 message ID must be supplied.");
@@ -397,6 +417,36 @@ public class ApiResource {
     private String toSafeDownloadName(File mdnFile) {
         String name = mdnFile.getName().replaceAll("[^A-Za-z0-9._-]", "_");
         return name.length() == 0 ? "mdn" : name;
+    }
+
+    /**
+     * Checks the caller holds the permission the command needs (see {@link ApiPermissions}).
+     *
+     * @param resource - the command group, for example "partnership"
+     * @param action - the command, for example "add"
+     * @return null if the caller may run it, otherwise the 403 response to send
+     */
+    private Response refuseUnlessPermitted(String resource, String action) throws Exception {
+        String required = ApiPermissions.required(resource, action);
+        Principal principal = securityContext == null ? null : securityContext.getUserPrincipal();
+        if (principal instanceof ApiPrincipal && ((ApiPrincipal) principal).hasPermission(required)) {
+            return null;
+        }
+        String who = principal == null ? "The caller" : "The user \"" + principal.getName() + "\"";
+        String what = ApiPermissions.ALL.equals(required) ? "every permission" : "the permission \"" + required + "\"";
+        return errorResponse(403, who + " needs " + what + " to run \"" + action + "\" on \"" + resource + "\".");
+    }
+
+    /**
+     * Answers with a command's result as JSON. A command that fails still answers with HTTP 200, so the result's
+     * type is also handed to the audit log through the request.
+     */
+    private Response commandResponse(CommandResult output) throws Exception {
+        if (containerRequest != null && output != null) {
+            containerRequest.setProperty(AuditFilter.RESULT_TYPE_PROPERTY, output.getType());
+        }
+        String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
+        return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
     }
 
     /**
