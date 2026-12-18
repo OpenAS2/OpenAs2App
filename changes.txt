@@ -3,7 +3,7 @@
 Version UNRELEASED
 ===========================
 
-This is a bugfix release.
+This is a minor enhancement and bugfix release.
 1. Fix the REST API refusing valid credentials and failing with a server error on malformed ones. The Basic credentials
    were split on every colon, so a password containing a colon could never log in, and an empty password or a header
    that was not valid Base64 failed the request with a 500 instead of a 401. The scheme in the Authorization header was
@@ -15,6 +15,14 @@ This is a bugfix release.
    could get away with before no longer work: the header must start with "Basic " (bare Base64 credentials are
    refused), and the credentials are decoded as UTF-8. A password with characters outside ASCII that is set in
    openas2.properties must be written with \uXXXX escapes, since that file is read as ISO-8859-1.
+2. Add an audit log of the REST API. Every request now writes one line to the "OpenAS2.audit" logger with the user who
+   made it, how they authenticated, the HTTP method, the resource, action and item it named, and the outcome: OK, ERROR
+   (including a command that failed although the request answered 200), UNAUTHENTICATED with the user name a refused
+   login offered, or DENIED for a request refused for another reason, such as coming from a browser origin that is not
+   allowed. Refusals are logged at WARN, everything else at INFO. Form fields and query values are never logged since
+   they can carry passwords and keys, and values taken from the request are escaped so they cannot forge a line or a
+   field. The lines go wherever the root logger sends them unless the commented "AUDIT" appender in
+   logback.xml is enabled to write them to a file of their own.
 
 Version 4.16.0 2026-12-15
 ===========================

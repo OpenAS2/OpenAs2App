@@ -33,7 +33,11 @@ import org.junit.jupiter.api.TestInstance.Lifecycle;
 import org.openas2.app.BaseServerSetup;
 import org.openas2.TestResource;
 import org.openas2.TestUtils;
+import org.openas2.cmd.processor.restapi.AuditFilter;
 import org.openas2.cmd.processor.restapi.AuthenticationRequestFilter;
+import org.slf4j.LoggerFactory;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import org.openas2.util.Properties;
 
 import java.io.File;
@@ -298,5 +302,61 @@ public class RestApiTest extends BaseServerSetup {
         HttpGet sameOrigin = new HttpGet(baseUrl + "partner/list");
         sameOrigin.setHeader("Origin", restHostAddr);
         assertThat("The API's own origin must be served", call(sameOrigin, true)[0], equalTo(HttpStatus.SC_OK));
+    }
+
+    @Test
+    public void shouldRespondWith_N_AuditLogRecordsWhoDidWhat() throws Exception {
+        ch.qos.logback.classic.Logger audit = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(AuditFilter.AUDIT_LOGGER);
+        ListAppender<ILoggingEvent> captured = new ListAppender<ILoggingEvent>();
+        captured.start();
+        audit.addAppender(captured);
+        try {
+            // Credentials are sent up front: HttpClient's challenge flow would first send each request without them
+            assertThat(callWithBasic(new HttpGet(baseUrl + "partner/list"), authUser, authPwd), equalTo(HttpStatus.SC_OK));
+
+            HttpPost duplicate = new HttpPost(baseUrl + "partner/add");
+            List<NameValuePair> params = new ArrayList<NameValuePair>();
+            params.add(new BasicNameValuePair("0", "PartnerA"));
+            params.add(new BasicNameValuePair("as2_id", "SECRET_FORM_VALUE"));
+            duplicate.setEntity(new UrlEncodedFormEntity(params));
+            assertThat("a command that fails still answers 200", callWithBasic(duplicate, authUser, authPwd), equalTo(HttpStatus.SC_OK));
+
+            assertThat(callWithBasic(new HttpGet(baseUrl + "cert/list"), authUser, "wrong"), equalTo(HttpStatus.SC_UNAUTHORIZED));
+            assertThat(callWithBasic(new HttpGet(baseUrl + "cert/list"), null, null), equalTo(HttpStatus.SC_UNAUTHORIZED));
+            // An item ID that tries to forge a second entry and extra fields
+            callWithBasic(new HttpGet(baseUrl + "partner/view/a%20b%0Auser=forged"), authUser, authPwd);
+        } finally {
+            audit.detachAppender(captured);
+        }
+
+        List<String> lines = new ArrayList<String>();
+        for (ILoggingEvent event : captured.list) {
+            lines.add(event.getLevel() + " " + event.getFormattedMessage());
+        }
+        assertThat("one audit line per request: " + lines, lines.size(), equalTo(5));
+        assertThat(lines.get(0), equalTo("INFO user=admin auth=basic method=GET resource=partner action=list id=- result=OK status=200"));
+        assertThat("a command that fails is recorded as an error even though it answered 200",
+                lines.get(1), equalTo("INFO user=admin auth=basic method=POST resource=partner action=add id=- result=ERROR status=200"));
+        assertThat("a refused login records the user it offered",
+                lines.get(2), equalTo("WARN user=admin auth=- method=GET resource=cert action=list id=- result=UNAUTHENTICATED status=401"));
+        assertThat(lines.get(3), equalTo("WARN user=- auth=- method=GET resource=cert action=list id=- result=UNAUTHENTICATED status=401"));
+        assertThat("a value from the request cannot add a line or a field",
+                lines.get(4), equalTo("INFO user=admin auth=basic method=GET resource=partner action=view id=\"a b_user=forged\" result=ERROR status=200"));
+        for (String line : lines) {
+            assertThat("form values can hold secrets and must never be logged", line.contains("SECRET_FORM_VALUE"), equalTo(false));
+        }
+    }
+
+    /** Sends a request with Basic credentials in the first request (or none if user is null) and returns the status. */
+    private int callWithBasic(HttpRequestBase request, String user, String password) throws IOException {
+        if (user != null) {
+            String token = java.util.Base64.getEncoder().encodeToString((user + ":" + password).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            request.setHeader("Authorization", "Basic " + token);
+        }
+        try (CloseableHttpClient httpClient = HttpClients.createDefault();
+             CloseableHttpResponse response = httpClient.execute(request)) {
+            EntityUtils.consume(response.getEntity());
+            return response.getStatusLine().getStatusCode();
+        }
     }
 }
