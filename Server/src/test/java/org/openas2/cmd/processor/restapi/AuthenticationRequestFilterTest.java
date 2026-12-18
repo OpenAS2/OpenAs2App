@@ -155,6 +155,17 @@ public class AuthenticationRequestFilterTest {
         assertRefused(request);
     }
 
+    @Test
+    public void nothingIsAcceptedWhenNoAuthenticatorIsConfigured() throws Exception {
+        AuthenticationRequestFilter.setAuthenticators(java.util.Collections.<ApiAuthenticator>emptyList());
+        ContainerRequestContext request = request(basic(USER + ":" + PASSWORD));
+        filter.filter(request);
+        ArgumentCaptor<Response> response = ArgumentCaptor.forClass(Response.class);
+        verify(request).abortWith(response.capture());
+        assertEquals(401, response.getValue().getStatus());
+        verify(request, never()).setSecurityContext(any(SecurityContext.class));
+    }
+
     /* ------------------------------------------------------------------------------------- fixtures */
 
     private static String encode(String credentials) {
@@ -190,6 +201,10 @@ public class AuthenticationRequestFilterTest {
         assertEquals(ApiPrincipal.AUTH_BASIC, ((ApiPrincipal) context.getValue().getUserPrincipal()).getAuthMethod());
         assertTrue(context.getValue().isUserInRole(AuthenticationRequestFilter.ADMIN_ROLE),
                 "the configured user is the administrator");
+        assertTrue(context.getValue().isUserInRole(ApiSecurityContext.API_USER_ROLE),
+                "every authenticated caller is in the role the resource methods require");
+        assertTrue(((ApiPrincipal) context.getValue().getUserPrincipal()).hasPermission(ApiPermissions.PARTNERSHIP_WRITE),
+                "the administrator holds every permission");
         assertTrue(context.getValue().isSecure(), "a request received over https must be reported as secure");
         assertEquals(SecurityContext.BASIC_AUTH, context.getValue().getAuthenticationScheme());
     }
@@ -204,10 +219,10 @@ public class AuthenticationRequestFilterTest {
 
     @Test
     public void parsingKeepsEverythingAfterTheFirstColonAsThePassword() {
-        String[] parsed = AuthenticationRequestFilter.parseBasicCredentials(basic("user:a:b:"));
+        String[] parsed = BasicAuthenticator.parseCredentials(encode("user:a:b:"));
         assertNotNull(parsed);
         assertEquals("user", parsed[0]);
         assertEquals("a:b:", parsed[1]);
-        assertNull(AuthenticationRequestFilter.parseBasicCredentials(basic(":password")), "a user ID is required");
+        assertNull(BasicAuthenticator.parseCredentials(encode(":password")), "a user ID is required");
     }
 }

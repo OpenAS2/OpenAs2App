@@ -106,6 +106,17 @@
    <commandProcessors>
       <commandProcessor classname="org.openas2.cmd.processor.StreamCommandProcessor"
                         enabled="$properties.console.command.processor.enabled$"/>
+      <!--
+        REST API access. The userid/password login is the administrator and may do everything.
+        Callers authenticated another way get the permissions of the roles their credentials carry. A role is
+        a property (in openas2.properties or above) naming the permissions it grants, for example:
+          restapi.command.processor.role.Reader=partner:read,partnership:read,cert:read,messages:read
+          restapi.command.processor.role.Operator=partner:read,partnership:read,partnership:write,messages:read
+          restapi.command.processor.role.Admin=*
+        Permissions: cert:read, cert:write, partner:read, partner:write, partnership:read, partnership:write,
+        messages:read, log:write, and * for all of them. An unknown permission stops the server starting.
+        Every request is written to the "OpenAS2.audit" logger (see logback.xml).
+      -->
       <commandProcessor classname="org.openas2.cmd.processor.RestCommandProcessor"
                         enabled="$properties.restapi.command.processor.enabled$"
                         baseuri="$properties.restapi.command.processor.baseuri$"
