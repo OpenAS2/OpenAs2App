@@ -46,14 +46,19 @@ public final class ApiPermissions {
     public static final Set<String> KNOWN = Collections.unmodifiableSet(new LinkedHashSet<String>(Arrays.asList(
             ALL, CERT_READ, CERT_WRITE, PARTNER_READ, PARTNER_WRITE, PARTNERSHIP_READ, PARTNERSHIP_WRITE, MESSAGES_READ, LOG_WRITE)));
 
-    /** Keyed by "resource action", both lower case. */
+    /** Keyed by "resource action", both lower case. A command mapped to {@link #ALL} is for an administrator only. */
     private static final Map<String, String> COMMANDS;
 
     static {
         Map<String, String> m = new HashMap<String, String>();
         put(m, "cert", CERT_READ, "list", "view");
         // "update" is the PATCH endpoint, which imports the certificate or key pair over the alias
-        put(m, "cert", CERT_WRITE, "import", "importbystream", "delete", "clear", "update");
+        put(m, "cert", CERT_WRITE, "importbystream", "delete", "clear", "update");
+        /*
+         * "import" reads a file named by the caller from the server's own disk, so it is kept for an administrator:
+         * a caller who may only manage certificates must upload them (importbystream), not open server files.
+         */
+        put(m, "cert", ALL, "import");
         put(m, "partner", PARTNER_READ, "list", "view", "filter");
         put(m, "partner", PARTNER_WRITE, "add", "update", "delete");
         put(m, "partnership", PARTNERSHIP_READ, "list", "view");

@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
@@ -95,6 +96,10 @@ public class RestApiPermissionsTest extends BaseServerSetup {
             serverInstance.shutdown();
         }
         System.clearProperty(Properties.OPENAS2_PROPERTIES_FILE_PROP);
+        // These are held for the whole JVM: leave no test authenticator, roles or role properties for later tests
+        AuthenticationRequestFilter.setAuthenticators(new ArrayList<ApiAuthenticator>());
+        ApiPermissions.configureRoles(new HashMap<String, String>());
+        Properties.getProperties().keySet().removeIf(key -> key.startsWith(ApiPermissions.ROLE_PROPERTY_PREFIX));
     }
 
     @Test
