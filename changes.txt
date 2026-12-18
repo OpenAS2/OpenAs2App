@@ -25,6 +25,15 @@ This is a minor enhancement and bugfix release.
    logback.xml is enabled to write them to a file of their own. A request that fails with an unexpected error now
    gets a 500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's
    own error page, so that it is audited too.
+3. Add permissions to the REST API. Each command now needs a permission on the kind of object it reads or changes:
+   cert:read, cert:write, partner:read, partner:write, partnership:read, partnership:write, messages:read or log:write.
+   A role is a property such as "restapi.command.processor.role.Operator=partnership:read,partnership:write" naming the
+   permissions it grants, and "*" grants all of them. A caller authenticated by a method that carries roles gets the
+   permissions of their roles and is refused with a 403, recorded as DENIED in the audit log, when they lack the one a
+   command needs. A command with no permission of its own needs "*", so a command added later is only open to an
+   administrator until it is given one. A role granting an unknown permission stops the server starting. Nothing changes
+   for an existing installation: the userid/password login is the administrator and keeps every permission, and the
+   methods that carry roles come in a later change.
 
 Version 4.16.0 2026-12-15
 ===========================
