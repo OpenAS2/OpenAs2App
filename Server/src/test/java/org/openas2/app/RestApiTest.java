@@ -347,6 +347,28 @@ public class RestApiTest extends BaseServerSetup {
         }
     }
 
+    @Test
+    public void shouldRespondWith_O_AuditLogRecordsARequestThatFails() throws Exception {
+        ch.qos.logback.classic.Logger audit = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(AuditFilter.AUDIT_LOGGER);
+        ListAppender<ILoggingEvent> captured = new ListAppender<ILoggingEvent>();
+        captured.start();
+        audit.addAppender(captured);
+        int status;
+        try {
+            // Viewing a certificate that does not exist throws inside the resource rather than returning an error result
+            status = callWithBasic(new HttpGet(baseUrl + "cert/view/no_such_alias"), authUser, authPwd);
+        } finally {
+            audit.detachAppender(captured);
+        }
+        assertThat("probing for an alias that does not exist must still leave an audit line", captured.list.size(), equalTo(1));
+        assertThat(captured.list.get(0).getFormattedMessage(), equalTo(
+                "user=admin auth=basic method=GET resource=cert action=view id=no_such_alias result=ERROR status=" + status));
+        assertThat("the request should have failed", status, equalTo(HttpStatus.SC_INTERNAL_SERVER_ERROR));
+
+        // Jersey's own errors keep their status rather than becoming a 500
+        assertThat(callWithBasic(new HttpGet(restHostAddr + "/api/a/b/c/d/e"), authUser, authPwd), equalTo(HttpStatus.SC_NOT_FOUND));
+    }
+
     /** Sends a request with Basic credentials in the first request (or none if user is null) and returns the status. */
     private int callWithBasic(HttpRequestBase request, String user, String password) throws IOException {
         if (user != null) {

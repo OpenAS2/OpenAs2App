@@ -21,8 +21,10 @@ This is a minor enhancement and bugfix release.
    login offered, or DENIED for a request refused for another reason, such as coming from a browser origin that is not
    allowed. Refusals are logged at WARN, everything else at INFO. Form fields and query values are never logged since
    they can carry passwords and keys, and values taken from the request are escaped so they cannot forge a line or a
-   field. The lines go wherever the root logger sends them unless the commented "AUDIT" appender in
-   logback.xml is enabled to write them to a file of their own.
+   field. The lines go wherever the root logger sends them, at its level, unless the commented "AUDIT" appender in
+   logback.xml is enabled to write them to a file of their own. A request that fails with an unexpected error now
+   gets a 500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's
+   own error page, so that it is audited too.
 
 Version 4.16.0 2026-12-15
 ===========================

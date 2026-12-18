@@ -50,7 +50,8 @@
     <!--
     The REST API writes one line per request to the "OpenAS2.audit" logger: who made it, how they authenticated,
     the resource, action and item, and the outcome. To keep those lines in a file of their own, uncomment this
-    appender and the logger below. Without them the lines go to the root logger's appenders like everything else.
+    appender and the logger below. Without them the lines go to the root logger's appenders like everything else,
+    and are subject to the root level, so the INFO lines (everything but refusals) are lost if it is set above INFO.
     -->
     <!--
     <appender name="AUDIT" class="ch.qos.logback.core.FileAppender">
