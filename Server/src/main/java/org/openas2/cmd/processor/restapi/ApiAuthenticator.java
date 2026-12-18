@@ -20,9 +20,10 @@ public interface ApiAuthenticator {
 
     /**
      * @param credentialsRejected - true if the request carried credentials of this scheme that were refused
+     * @param request - the refused request, which {@link #authenticate} may have noted something on
      * @return the WWW-Authenticate challenge to send with a 401, which may say why the credentials were refused
      */
-    default String getChallenge(boolean credentialsRejected) {
+    default String getChallenge(boolean credentialsRejected, ContainerRequestContext request) {
         return getChallenge();
     }
 
