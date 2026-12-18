@@ -111,6 +111,15 @@ public class AuthenticationRequestFilterTest {
     }
 
     @Test
+    public void anEmptyPasswordIsRefusedEvenWhenNoPasswordIsConfigured() throws Exception {
+        // A blank password setting must not turn into a login that needs only the user ID
+        AuthenticationRequestFilter.setCredentials(USER, "");
+        ContainerRequestContext request = request(basic(USER + ":"));
+        filter.filter(request);
+        assertRefused(request);
+    }
+
+    @Test
     public void credentialsWithoutAColonAreRefusedRatherThanFailingTheRequest() throws Exception {
         ContainerRequestContext request = request(basic(USER));
         filter.filter(request);

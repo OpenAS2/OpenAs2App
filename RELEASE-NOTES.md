@@ -20,7 +20,10 @@ This is a bugfix release.
    the user ID was logged at INFO on every request. Only the first colon now separates the user ID from the password,
    every malformed or missing header gets a 401, a scheme other than Basic is refused, the comparison takes the same
    time whatever matched, and the user ID is logged at DEBUG. The request is also no longer treated as coming from an
-   administrator until its credentials have been checked, and it records the user who sent it.
+   administrator until its credentials have been checked, and it records the user who sent it. Two things a client
+   could get away with before no longer work: the header must start with "Basic " (bare Base64 credentials are
+   refused), and the credentials are decoded as UTF-8. A password with characters outside ASCII that is set in
+   openas2.properties must be written with \uXXXX escapes, since that file is read as ISO-8859-1.
 
 Version 4.16.0 2026-12-15
 ===========================
