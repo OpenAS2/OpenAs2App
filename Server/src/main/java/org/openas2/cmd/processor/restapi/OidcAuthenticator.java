@@ -1,5 +1,6 @@
 package org.openas2.cmd.processor.restapi;
 
+import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
@@ -17,10 +18,12 @@ import org.openas2.OpenAS2Exception;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JOSEObjectType;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jose.proc.DefaultJOSEObjectTypeVerifier;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
@@ -74,6 +77,9 @@ public class OidcAuthenticator implements ApiAuthenticator {
             JWSAlgorithm.RS256, JWSAlgorithm.RS384, JWSAlgorithm.RS512,
             JWSAlgorithm.PS256, JWSAlgorithm.PS384, JWSAlgorithm.PS512,
             JWSAlgorithm.ES256, JWSAlgorithm.ES384, JWSAlgorithm.ES512));
+
+    /** Set on a request whose token could not be checked because the provider's configuration is not loaded. */
+    static final String PROVIDER_UNAVAILABLE_PROPERTY = "org.openas2.oidc.providerUnavailable";
 
     private static final int HTTP_TIMEOUT_MILLIS = 5000;
     private static final int MAX_DOCUMENT_BYTES = 512 * 1024;
@@ -149,27 +155,34 @@ public class OidcAuthenticator implements ApiAuthenticator {
     }
 
     @Override
-    public String getChallenge(boolean credentialsRejected) {
-        // RFC 6750 section 3.1: say why a token that was presented was refused
-        return credentialsRejected ? "Bearer realm=\"OpenAS2\", error=\"invalid_token\"" : getChallenge();
+    public String getChallenge(boolean credentialsRejected, ContainerRequestContext request) {
+        /*
+         * RFC 6750 section 3.1: say why a token that was presented was refused. Not when the provider's configuration
+         * is not loaded, since the token may be fine and invalid_token makes clients fetch a new one and retry.
+         */
+        boolean unavailable = request != null && Boolean.TRUE.equals(request.getProperty(PROVIDER_UNAVAILABLE_PROPERTY));
+        return credentialsRejected && !unavailable ? "Bearer realm=\"OpenAS2\", error=\"invalid_token\"" : getChallenge();
     }
 
     @Override
     public ApiPrincipal authenticate(String credentials, ContainerRequestContext request) {
         JWTProcessor<SecurityContext> p = processor();
         if (p == null) {
+            request.setProperty(PROVIDER_UNAVAILABLE_PROPERTY, Boolean.TRUE);
             logger.warn("Refused a bearer token because the configuration of the OIDC provider " + issuer + " is not loaded");
             return null;
         }
         JWTClaimsSet claims;
         try {
             claims = p.process(credentials, null);
-        } catch (Exception e) {
+        } catch (ParseException | BadJOSEException | JOSEException e) {
             String offered = unverifiedUser(credentials);
             if (offered != null) {
                 request.setProperty(AuditFilter.ATTEMPTED_USER_PROPERTY, offered);
             }
-            logger.warn("Refused a bearer token" + (offered == null ? "" : " naming the user " + offered) + ": " + e.getMessage());
+            // The user name comes from a token nothing has verified, so it is escaped before it goes into the log
+            logger.warn("Refused a bearer token" + (offered == null ? "" : " naming the user " + AuditFilter.value(offered)) + ": "
+                    + AuditFilter.value(org.openas2.util.Logging.getExceptionMsg(e)));
             return null;
         }
         String subject = claimAsString(claims, subjectClaim);
@@ -209,15 +222,16 @@ public class OidcAuthenticator implements ApiAuthenticator {
             lastSetupAttempt = now;
             try {
                 processor = buildProcessor();
-            } catch (Exception e) {
-                logger.error("Could not load the configuration of the OIDC provider " + issuer + ": " + e.getMessage()
-                        + ". Bearer tokens are refused until it loads; trying again in " + (setupRetryMillis / 1000) + " seconds.");
+            } catch (IOException | ParseException | OpenAS2Exception e) {
+                logger.error("Could not load the configuration of the OIDC provider " + issuer + ": "
+                        + org.openas2.util.Logging.getExceptionMsg(e) + ". Bearer tokens are refused until it loads, which is tried"
+                        + " again on the first bearer token received after " + (setupRetryMillis / 1000) + " seconds.");
             }
             return processor;
         }
     }
 
-    private JWTProcessor<SecurityContext> buildProcessor() throws Exception {
+    private JWTProcessor<SecurityContext> buildProcessor() throws IOException, ParseException, OpenAS2Exception {
         URL keys = toUrl(jwksUri == null ? discoverJwksUri() : jwksUri);
         JWKSource<SecurityContext> keySource = JWKSourceBuilder.<SecurityContext>create(keys, retriever)
                 .cache(true)
@@ -239,7 +253,7 @@ public class OidcAuthenticator implements ApiAuthenticator {
     }
 
     /** Reads the provider's keys location from its OpenID Connect discovery document. */
-    private String discoverJwksUri() throws Exception {
+    private String discoverJwksUri() throws IOException, ParseException, OpenAS2Exception {
         String base = issuer.endsWith("/") ? issuer.substring(0, issuer.length() - 1) : issuer;
         URL discovery = toUrl(base + "/.well-known/openid-configuration");
         Map<String, Object> doc = JSONObjectUtils.parse(retriever.retrieveResource(discovery).getContent());
@@ -295,8 +309,9 @@ public class OidcAuthenticator implements ApiAuthenticator {
     }
 
     /**
-     * A claim as a list of values: an array, or a string of values separated by spaces or commas (the OAuth "scp"
-     * claim is a space separated string).
+     * A claim as a list of values: an array, or for the OAuth scope claims ("scp", "scope") a string of values
+     * separated by spaces. Any other string is one value: splitting free text would let a claim the user can edit
+     * (a profile field, say) produce a role name it does not contain as a whole.
      */
     static List<String> claimAsStrings(JWTClaimsSet claims, String path) {
         Object value = claim(claims, path);
@@ -308,21 +323,39 @@ public class OidcAuthenticator implements ApiAuthenticator {
                 }
             }
         } else if (value != null) {
-            for (String item : value.toString().split("[\\s,]+")) {
-                if (item.length() > 0) {
-                    values.add(item);
+            String name = path.substring(path.lastIndexOf('.') + 1);
+            if ("scp".equals(name) || "scope".equals(name)) {
+                for (String item : value.toString().trim().split("\\s+")) {
+                    if (item.length() > 0) {
+                        values.add(item);
+                    }
                 }
+            } else if (value.toString().trim().length() > 0) {
+                values.add(value.toString().trim());
             }
         }
         return values;
     }
 
     private static URL toUrl(String s) throws OpenAS2Exception {
+        URL url;
         try {
-            return URI.create(s).toURL();
+            url = URI.create(s).toURL();
         } catch (IllegalArgumentException | MalformedURLException e) {
             throw new OpenAS2Exception("Not a valid URL for the OIDC provider: " + s, e);
         }
+        /*
+         * The signing keys decide whose tokens are trusted, so they must not be fetched over a connection anyone on
+         * the network path could change. Plain http is only accepted for a provider on this machine.
+         */
+        if (!"https".equalsIgnoreCase(url.getProtocol()) && !isLoopback(url.getHost())) {
+            throw new OpenAS2Exception("The OIDC provider must be reached over https: " + s);
+        }
+        return url;
+    }
+
+    private static boolean isLoopback(String host) {
+        return "localhost".equalsIgnoreCase(host) || "127.0.0.1".equals(host) || "[::1]".equals(host) || "::1".equals(host);
     }
 
     private static String trimToNull(String s) {

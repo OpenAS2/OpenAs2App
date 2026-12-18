@@ -144,6 +144,23 @@ public class RestApiOidcTest extends BaseServerSetup {
     }
 
     @Test
+    public void aRequestWithoutCredentialsIsOfferedBothSchemesWithoutAnError() throws Exception {
+        HttpGet get = new HttpGet(BASE_URL + "partnership/list");
+        try (CloseableHttpClient client = HttpClients.createDefault();
+             CloseableHttpResponse response = client.execute(get)) {
+            EntityUtils.consume(response.getEntity());
+            assertEquals(401, response.getStatusLine().getStatusCode());
+            StringBuilder challenges = new StringBuilder();
+            for (Header header : response.getHeaders("WWW-Authenticate")) {
+                challenges.append(header.getValue()).append('\n');
+            }
+            assertTrue(challenges.toString().contains("Bearer realm=\"OpenAS2\"") && challenges.toString().contains("Basic"),
+                    "both ways of authenticating must be offered: " + challenges);
+            assertTrue(!challenges.toString().contains("error="), "RFC 6750: no error when no token was sent: " + challenges);
+        }
+    }
+
+    @Test
     public void theAuditLogRecordsTheUsersUnchangingId() throws Exception {
         ch.qos.logback.classic.Logger audit = (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(AuditFilter.AUDIT_LOGGER);
         ListAppender<ILoggingEvent> captured = new ListAppender<ILoggingEvent>();

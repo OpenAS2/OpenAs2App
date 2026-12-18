@@ -44,6 +44,11 @@ import org.glassfish.jersey.server.filter.RolesAllowedDynamicFeature;
  */
 public class RestCommandProcessor extends BaseCommandProcessor {
 
+    /** Turns the administrator's Basic login off when "false", for example once OIDC is in use. */
+    public static final String PARAM_BASIC_AUTH_ENABLED = "basic_auth_enabled";
+    /** The prefix of the properties that can supply a setting not given on the command processor element. */
+    public static final String PROPERTY_PREFIX = "restapi.command.processor.";
+
     private final Logger logger = LoggerFactory.getLogger(RestCommandProcessor.class);
     public static final String BASE_URI = "http://localhost:8080/";
     private HttpServer server;
@@ -93,21 +98,35 @@ public class RestCommandProcessor extends BaseCommandProcessor {
         }
     }
 
-    /** Turns the administrator's Basic login off when "false", for example once OIDC is in use. */
-    public static final String PARAM_BASIC_AUTH_ENABLED = "basic_auth_enabled";
-    /** The prefix of the properties that can supply a setting not given on the command processor element. */
-    public static final String PROPERTY_PREFIX = "restapi.command.processor.";
-
     /**
      * A setting from the command processor element in config.xml, or else from the property
      * "restapi.command.processor.&lt;name&gt;", or else the default.
+     * <p>
+     * The other REST settings are attributes on the element filled from properties with "$properties.x$", but such
+     * a reference fails startup when the property is missing, so an optional setting added that way would force
+     * every existing config.xml to change. Reading the property directly keeps the new settings optional.
      */
     static String setting(Map<String, String> parameters, String name, String defaultValue) {
         String value = parameters.get(name);
         if (value == null || value.trim().length() == 0) {
             value = Properties.getProperty(PROPERTY_PREFIX + name, defaultValue);
         }
-        return value;
+        return value == null || value.trim().length() == 0 ? defaultValue : value.trim();
+    }
+
+    /**
+     * A true/false setting. Anything else stops the server starting: read as false, a typing mistake in
+     * basic_auth_enabled would lock everyone out and one in oidc_enabled would silently leave OIDC off.
+     */
+    static boolean booleanSetting(Map<String, String> parameters, String name, boolean defaultValue) throws OpenAS2Exception {
+        String value = setting(parameters, name, String.valueOf(defaultValue));
+        if ("true".equalsIgnoreCase(value)) {
+            return true;
+        }
+        if ("false".equalsIgnoreCase(value)) {
+            return false;
+        }
+        throw new OpenAS2Exception("The REST API setting " + name + " must be true or false, not: " + value);
     }
 
     /**
@@ -118,17 +137,18 @@ public class RestCommandProcessor extends BaseCommandProcessor {
      * @param userId - the administrator's user ID
      * @param password - the administrator's password
      * @return the authenticators, possibly empty
-     * @throws OpenAS2Exception if OIDC is turned on with settings that cannot work
+     * @throws OpenAS2Exception if a setting is not valid or OIDC is turned on with settings that cannot work
      */
-    static List<ApiAuthenticator> buildAuthenticators(Map<String, String> parameters, String userId, String password) throws OpenAS2Exception {
+    static List<ApiAuthenticator> buildAuthenticators(Map<String, String> parameters, String userId, String password)
+            throws OpenAS2Exception {
         Logger log = LoggerFactory.getLogger(RestCommandProcessor.class);
         List<ApiAuthenticator> authenticators = new ArrayList<ApiAuthenticator>();
-        if (Boolean.parseBoolean(setting(parameters, PARAM_BASIC_AUTH_ENABLED, "true").trim())) {
+        if (booleanSetting(parameters, PARAM_BASIC_AUTH_ENABLED, true)) {
             authenticators.add(new BasicAuthenticator(userId, password));
         } else {
             log.info("The REST API administrator login (userid/password) is turned off");
         }
-        if (Boolean.parseBoolean(setting(parameters, OidcAuthenticator.PARAM_ENABLED, "false").trim())) {
+        if (booleanSetting(parameters, OidcAuthenticator.PARAM_ENABLED, false)) {
             Map<String, String> oidc = new HashMap<String, String>();
             for (String name : new String[] {OidcAuthenticator.PARAM_ISSUER, OidcAuthenticator.PARAM_AUDIENCE,
                 OidcAuthenticator.PARAM_JWKS_URI, OidcAuthenticator.PARAM_ROLES_CLAIM, OidcAuthenticator.PARAM_SUBJECT_CLAIM,
@@ -140,7 +160,8 @@ public class RestCommandProcessor extends BaseCommandProcessor {
             authenticators.add(authenticator);
         }
         if (authenticators.isEmpty()) {
-            log.warn("Neither the administrator login nor OIDC is enabled for the REST API, so every request will be refused");
+            log.warn("Neither the administrator login nor OIDC is enabled for the REST API,"
+                    + " so every request will be refused");
         }
         return authenticators;
     }

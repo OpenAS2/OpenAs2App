@@ -133,12 +133,17 @@
           oidc_username_claim  the claim recorded as the user name (default: preferred_username)
           oidc_clock_skew_seconds  allowance for clock differences when checking expiry (default: 60)
           basic_auth_enabled=false  turns the userid/password login off (default: true, kept as a fallback)
-        Microsoft Entra ID (app registration exposing an API, with app roles assigned to users and groups):
+        oidc_enabled and basic_auth_enabled must be true or false; anything else stops the server starting.
+        The issuer and keys URLs must use https unless the provider runs on this machine.
+        Microsoft Entra ID (app registration exposing an API, with app roles assigned to users and groups, and
+        "accessTokenAcceptedVersion": 2 in its manifest: version 1 tokens have another issuer and audience):
+          restapi.command.processor.oidc_enabled=true
           restapi.command.processor.oidc_issuer=https://login.microsoftonline.com/<tenant id>/v2.0
           restapi.command.processor.oidc_audience=<application (client) id of the API registration>
           restapi.command.processor.oidc_subject_claim=oid
           restapi.command.processor.role.OpenAS2.Reader=partner:read,partnership:read,cert:read,messages:read
         Keycloak:
+          restapi.command.processor.oidc_enabled=true
           restapi.command.processor.oidc_issuer=https://keycloak.example.com/realms/<realm>
           restapi.command.processor.oidc_audience=openas2
           restapi.command.processor.oidc_roles_claim=realm_access.roles

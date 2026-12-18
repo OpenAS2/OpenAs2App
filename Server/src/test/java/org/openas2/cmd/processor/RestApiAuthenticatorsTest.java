@@ -73,6 +73,18 @@ public class RestApiAuthenticatorsTest {
         assertThrows(OpenAS2Exception.class, () -> RestCommandProcessor.buildAuthenticators(settings, "admin", "pw"));
     }
 
+    @Test
+    public void aSwitchThatIsNeitherTrueNorFalseStopsTheServerStarting() throws Exception {
+        // Read as false, "yes" would lock the administrator out or silently leave OIDC off
+        Map<String, String> settings = new HashMap<String, String>();
+        settings.put(RestCommandProcessor.PARAM_BASIC_AUTH_ENABLED, "yes");
+        assertThrows(OpenAS2Exception.class, () -> RestCommandProcessor.buildAuthenticators(settings, "admin", "pw"));
+        settings.put(RestCommandProcessor.PARAM_BASIC_AUTH_ENABLED, "FALSE");
+        assertTrue(RestCommandProcessor.buildAuthenticators(settings, "admin", "pw").isEmpty(), "true and false ignore case");
+        settings.put(RestCommandProcessor.PARAM_BASIC_AUTH_ENABLED, " ");
+        assertEquals(1, RestCommandProcessor.buildAuthenticators(settings, "admin", "pw").size(), "a blank setting takes the default");
+    }
+
     private static Map<String, String> oidc() {
         Map<String, String> settings = new HashMap<String, String>();
         settings.put(OidcAuthenticator.PARAM_ENABLED, "true");

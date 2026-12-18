@@ -1,11 +1,14 @@
 package org.openas2.cmd.processor.restapi;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -275,8 +278,86 @@ public class OidcAuthenticatorTest {
     @Test
     public void aRefusedTokenAsksForANewTokenInItsChallenge() throws Exception {
         OidcAuthenticator authenticator = authenticator(settings());
-        assertTrue(authenticator.getChallenge(true).contains("error=\"invalid_token\""), "RFC 6750 section 3.1");
-        assertEquals("Bearer realm=\"OpenAS2\"", authenticator.getChallenge(false));
+        assertTrue(authenticator.getChallenge(true, request).contains("error=\"invalid_token\""), "RFC 6750 section 3.1");
+        assertEquals("Bearer realm=\"OpenAS2\"", authenticator.getChallenge(false, request),
+                "a request without a token is only told how to authenticate");
+    }
+
+    @Test
+    public void theClockSkewSettingDecidesHowLongAfterExpiryATokenIsAccepted() throws Exception {
+        Map<String, String> settings = settings();
+        settings.put(OidcAuthenticator.PARAM_CLOCK_SKEW_SECONDS, "5");
+        Date justPast = new Date(System.currentTimeMillis() - 20 * 1000);
+        assertNull(authenticator(settings).authenticate(token(new JWTClaimsSet.Builder(claims()).expirationTime(justPast).build()), request),
+                "with 5 seconds allowed, a token that expired 20 seconds ago must be refused");
+    }
+
+    @Test
+    public void accessTokenTypesAreAcceptedAndOtherTypesRefused() throws Exception {
+        OidcAuthenticator authenticator = authenticator(settings());
+        assertNotNull(authenticator.authenticate(token(claims(), new JOSEObjectType("at+jwt")), request), "RFC 9068 access tokens");
+        assertNotNull(authenticator.authenticate(token(claims(), null), request), "many providers set no type");
+        assertNull(authenticator.authenticate(token(claims(), new JOSEObjectType("logout+jwt")), request),
+                "a token of another kind, such as a logout token, is not an access token");
+    }
+
+    @Test
+    public void aTokenWithoutTheSubjectClaimIsRefused() throws Exception {
+        assertRefused(new JWTClaimsSet.Builder(claims()).claim("oid", null).build());
+    }
+
+    @Test
+    public void aTokenWithoutAnAudienceIsRefused() throws Exception {
+        assertRefused(new JWTClaimsSet.Builder(claims()).audience((String) null).build());
+    }
+
+    @Test
+    public void aRefusedTokenRecordsTheUserItClaimsToBeForTheAuditLog() throws Exception {
+        Date past = new Date(System.currentTimeMillis() - 10 * 60 * 1000);
+        authenticator(settings()).authenticate(token(new JWTClaimsSet.Builder(claims()).expirationTime(past).build()), request);
+        verify(request).setProperty(AuditFilter.ATTEMPTED_USER_PROPERTY, "jane@example.com");
+    }
+
+    @Test
+    public void onlyAsymmetricSignaturesAreAccepted() {
+        for (JWSAlgorithm algorithm : OidcAuthenticator.ALGORITHMS) {
+            assertFalse(JWSAlgorithm.Family.HMAC_SHA.contains(algorithm),
+                    "an HMAC algorithm would let the provider's public key be used as the secret: " + algorithm);
+        }
+    }
+
+    @Test
+    public void theProviderMustBeReachedOverHttpsUnlessItIsOnThisMachine() throws Exception {
+        Map<String, String> settings = settings();
+        settings.put(OidcAuthenticator.PARAM_ISSUER, "http://login.example.com/tenant/v2.0");
+        assertThrows(OpenAS2Exception.class, () -> new OidcAuthenticator(settings),
+                "keys fetched over plain http could be swapped by anyone on the network path");
+        settings.put(OidcAuthenticator.PARAM_ISSUER, "https://login.example.com/tenant/v2.0");
+        settings.put(OidcAuthenticator.PARAM_JWKS_URI, "http://keys.example.com/keys");
+        assertThrows(OpenAS2Exception.class, () -> new OidcAuthenticator(settings));
+        settings.put(OidcAuthenticator.PARAM_JWKS_URI, "http://localhost:8080/keys");
+        assertNotNull(new OidcAuthenticator(settings));
+    }
+
+    @Test
+    public void aRoleNameIsNeverSplitOutOfAPlainStringClaim() throws Exception {
+        // A claim the user may be able to edit, such as a profile field, must match a role as a whole or not at all
+        JWTClaimsSet claims = new JWTClaimsSet.Builder(claims()).claim("roles", "nobody OpenAS2.CertAdmin").build();
+        assertTrue(authenticator(settings()).authenticate(token(claims), request).getPermissions().isEmpty());
+        JWTClaimsSet single = new JWTClaimsSet.Builder(claims()).claim("roles", "OpenAS2.CertAdmin").build();
+        assertTrue(authenticator(settings()).authenticate(token(single), request).hasPermission(ApiPermissions.CERT_WRITE),
+                "a single role given as a string still counts");
+    }
+
+    @Test
+    public void aTokenThatCannotBeCheckedIsNotCalledInvalid() throws Exception {
+        providerUp.set(false);
+        OidcAuthenticator authenticator = authenticator(settings());
+        assertNull(authenticator.authenticate(token(claims()), request));
+        verify(request).setProperty(OidcAuthenticator.PROVIDER_UNAVAILABLE_PROPERTY, Boolean.TRUE);
+        when(request.getProperty(OidcAuthenticator.PROVIDER_UNAVAILABLE_PROPERTY)).thenReturn(Boolean.TRUE);
+        assertEquals("Bearer realm=\"OpenAS2\"", authenticator.getChallenge(true, request),
+                "invalid_token would make the client fetch a new token and retry, which cannot help while the provider is down");
     }
 
     /* ------------------------------------------------------------------------------------- fixtures */
@@ -314,7 +395,11 @@ public class OidcAuthenticatorTest {
     }
 
     private String token(JWTClaimsSet claims) throws Exception {
-        SignedJWT jwt = new SignedJWT(header(JWSAlgorithm.RS256, signingKey.getKeyID()), claims);
+        return token(claims, JOSEObjectType.JWT);
+    }
+
+    private String token(JWTClaimsSet claims, JOSEObjectType type) throws Exception {
+        SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(signingKey.getKeyID()).type(type).build(), claims);
         jwt.sign(new RSASSASigner(signingKey));
         return jwt.serialize();
     }

@@ -40,17 +40,19 @@ This is a security enhancement and bugfix release.
 4. Accept OAuth 2.0 bearer tokens from an OpenID Connect provider on the REST API, so each user can sign in with their
    own account (for example in Microsoft Entra ID, Keycloak, Okta or Auth0) and get only the permissions of the roles in
    their token. Set "restapi.command.processor.oidc_enabled=true" with the provider's issuer URL ("oidc_issuer") and the
-   audience the tokens are issued for ("oidc_audience"); the provider's signing keys are found through its discovery
-   document, or set with "oidc_jwks_uri". A token is accepted only if it is a JWT signed with one of the provider's
-   keys by an asymmetric algorithm, issued by that issuer for that audience, and within its validity period, allowing
-   "oidc_clock_skew_seconds" (default 60) for clock differences. The role names are read from "oidc_roles_claim"
-   (default "roles", which is where Entra puts app roles; several claims can be listed, and a dotted path such as
-   "realm_access.roles" reads a nested claim). The audit log records the user name from "oidc_username_claim" (default
+   audience the tokens are issued for ("oidc_audience"). The provider's signing keys are found through its discovery
+   document, or set with "oidc_jwks_uri", and both URLs must use https unless the provider runs on the same machine. A
+   token is accepted only if it is a JWT signed with one of the provider's keys by an asymmetric algorithm, issued by
+   that issuer for that audience, and within its validity period, allowing "oidc_clock_skew_seconds" (default 60) for
+   clock differences. Role names are read from "oidc_roles_claim" (default "roles", where Entra puts app roles): several
+   claims can be listed, a dotted path such as "realm_access.roles" reads a nested claim, and only the "scp" and "scope"
+   claims are split on spaces. The audit log records the user name from "oidc_username_claim" (default
    "preferred_username") and the unchanging identifier from "oidc_subject_claim" (default "sub"; use "oid" for Entra).
    The keys are cached and fetched again when the provider rotates them. If the provider cannot be reached at startup
-   the server still starts and bearer tokens are refused until it can be. The userid/password login keeps working
-   alongside tokens as the administrator and can be turned off with "restapi.command.processor.basic_auth_enabled=false".
-   This adds the nimbus-jose-jwt library.
+   the server still starts, and bearer tokens are refused until it can be. The userid/password login keeps working
+   alongside tokens as the administrator and can be turned off with
+   "restapi.command.processor.basic_auth_enabled=false". Both switches must be true or false, and anything else stops
+   the server starting. This adds the nimbus-jose-jwt library.
 
 Version 4.16.0 2026-12-15
 ===========================
