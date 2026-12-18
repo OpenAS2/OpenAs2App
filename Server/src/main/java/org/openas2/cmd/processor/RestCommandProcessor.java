@@ -20,6 +20,7 @@ import org.openas2.Session;
 import org.openas2.cmd.Command;
 import org.openas2.cmd.CommandResult;
 import org.openas2.cmd.processor.restapi.ApiResource;
+import org.openas2.cmd.processor.restapi.ApiPermissions;
 import org.openas2.cmd.processor.restapi.AuthenticationRequestFilter;
 import org.openas2.cmd.processor.restapi.CORSFilter;
 import org.openas2.cmd.processor.restapi.LoggerRequestFilter;
@@ -98,6 +99,8 @@ public class RestCommandProcessor extends BaseCommandProcessor {
             ApiResource.setProcessor(this);
             LoggerRequestFilter.setLogger(logger);
             AuthenticationRequestFilter.setCredentials(userId, password);
+            // The roles callers' credentials can carry, and the permissions each grants
+            ApiPermissions.configureRoles(Properties.getProperties());
             // Only the API's own origin and the origins listed here get CORS access (see CORSFilter)
             CORSFilter.setAllowedOrigins(parameters.getOrDefault("cors_allowed_origins",
                     Properties.getProperty(CORSFilter.ALLOWED_ORIGINS_PROP, "")));
