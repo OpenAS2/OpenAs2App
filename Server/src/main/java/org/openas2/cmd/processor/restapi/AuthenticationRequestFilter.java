@@ -84,12 +84,7 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
         requestContext.setSecurityContext(new SecurityContext() {
             @Override
             public Principal getUserPrincipal() {
-                return new Principal() {
-                    @Override
-                    public String getName() {
-                        return username;
-                    }
-                };
+                return principal;
             }
 
             @Override
