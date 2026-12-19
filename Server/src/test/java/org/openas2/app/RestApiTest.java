@@ -63,7 +63,8 @@ public class RestApiTest extends BaseServerSetup {
     private static String restHostAddr = "http://127.0.0.1:8080";
     private static String baseUrl = restHostAddr + "/api/";
     private static String authUser = "admin";
-    private static String authPwd = "admin";
+    // Contains a colon: only the first colon in Basic credentials separates the user ID from the password
+    private static String authPwd = "admin:pass";
     private static final String FOREIGN_ORIGIN = "https://attacker.example";
     private static final String ALLOWED_ORIGIN = "https://webui.example:8443";
 

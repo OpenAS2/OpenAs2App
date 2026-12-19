@@ -9,6 +9,22 @@ The release download file is: OpenAS2Server-4.16.0.zip
 The zip file contains a PDF document (OpenAS2HowTo.pdf) providing information on installing and using the application.
 ## NOTE: Testing covers Java 17 to 26.
 
+Version UNRELEASED
+===========================
+
+This is a bugfix release.
+1. Fix the REST API refusing valid credentials and failing with a server error on malformed ones. The Basic credentials
+   were split on every colon, so a password containing a colon could never log in, and an empty password or a header
+   that was not valid Base64 failed the request with a 500 instead of a 401. The scheme in the Authorization header was
+   not checked, the user ID and password were compared in a way whose timing depends on how much of them matched, and
+   the user ID was logged at INFO on every request. Only the first colon now separates the user ID from the password,
+   every malformed or missing header gets a 401, a scheme other than Basic is refused, the comparison takes the same
+   time whatever matched, and the user ID is logged at DEBUG. The request is also no longer treated as coming from an
+   administrator until its credentials have been checked, and it records the user who sent it. Two things a client
+   could get away with before no longer work: the header must start with "Basic " (bare Base64 credentials are
+   refused), and the credentials are decoded as UTF-8. A password with characters outside ASCII that is set in
+   openas2.properties must be written with \uXXXX escapes, since that file is read as ISO-8859-1.
+
 Version 4.16.0 2026-12-15
 ===========================
 
