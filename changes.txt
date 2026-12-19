@@ -3,7 +3,8 @@
 Version UNRELEASED
 ===========================
 
-This is a minor enhancement and bugfix release.
+This is a security enhancement and bugfix release.
+
 1. Fix the REST API refusing valid credentials and failing with a server error on malformed ones. The Basic credentials
    were split on every colon, so a password containing a colon could never log in, and an empty password or a header
    that was not valid Base64 failed the request with a 500 instead of a 401. The scheme in the Authorization header was
