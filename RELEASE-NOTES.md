@@ -24,41 +24,16 @@ This is a bugfix release.
    could get away with before no longer work: the header must start with "Basic " (bare Base64 credentials are
    refused), and the credentials are decoded as UTF-8. A password with characters outside ASCII that is set in
    openas2.properties must be written with \uXXXX escapes, since that file is read as ISO-8859-1.
-
-Version 4.16.0 2026-12-15
-===========================
-
-This is a minor enhancement and bugfix release.
-1. Fix a reload of the partnerships file sometimes failing on a partnership that is correct in the file, reporting it as
-   "missing a node entry" for its sender or receiver, after which every change made through the API could fail the same
-   way until the server was restarted. The reload read the partnerships while API commands were reading them on other
-   threads, which the XML document does not support even when every thread only reads it, and it replaced the document
-   the commands work on before checking that it had loaded. The reload now waits for any command in progress, and a
-   reload that fails leaves the running partnerships, their pollers and the document as they were. The number of
-   partners and partnerships loaded is now logged, since the same fault could also load only some of them without
-   reporting an error.
-2. Fix outbound sending stopping after a partner or partnership is changed through the API when the partnerships are
-   stored in the XML file. A change made through the API replaced every partnership directory poller with a new one that
-   was never started. Only the reload that followed, once the partnerships file was seen to have changed, started them
-   again, so every change paused sending for up to the file check interval, and when that reload failed nothing was sent
-   until the server was restarted. The pollers are now started as part of the change, and a partnership added through
-   the API starts polling straight away. Starting the pollers also no longer gives a poller that is already running a
-   second timer, which each reload of the partnerships file did to the pollers declared in config.xml.
-3. Make the health check module report directory pollers that are not running. The pollers are not processor modules, so
-   the health check never looked at them, and a server that had stopped picking up files to send still passed it, which
-   left a probe using it unable to restart the server. Each poller declared in a partnership or in config.xml is now
-   checked, and one that is not running fails the health check with the partnership and the outbox folder it polls. Only
-   whether each poller is running is checked, not its outbox folder, so the check does not make a call to the file
-   system for every partnership. While the partnerships are being reloaded their pollers are briefly replaced, so a
-   probe should allow for a failure or two in a row before restarting the server.
-4. Resend after an asynchronous MDN response fails sends the MDN instead of the original document
-5. Add the missing MDN_FILE_PATH column to an existing tracking table on start
-6. Store error MDN responses and record when an MDN error is not resent.
-7. Store the MDN outcome when the "await async MDN" state is tracked after the MDN arrived.
-8. Log an orderly stop of the HTTP listeners at DEBUG instead of ERROR level.
-9. Log MDN processing errors that were silently droppedi - some exceptions ommitted to log the exception..
-10. Change default configuration so it does not expose the H2 tracking database to the network with known administrator credentials.
-11. Prevent GET actions from modifying data in the user interface API and provide control of CORS origins..
+2. Add an audit log of the REST API. Every request now writes one line to the "OpenAS2.audit" logger with the user who
+   made it, how they authenticated, the HTTP method, the resource, action and item it named, and the outcome: OK, ERROR
+   (including a command that failed although the request answered 200), UNAUTHENTICATED with the user name a refused
+   login offered, or DENIED for a request refused for another reason, such as coming from a browser origin that is not
+   allowed. Refusals are logged at WARN, everything else at INFO. Form fields and query values are never logged since
+   they can carry passwords and keys, and values taken from the request are escaped so they cannot forge a line or a
+   field. The lines go wherever the root logger sends them, at its level, unless the commented "AUDIT" appender in
+   logback.xml is enabled to write them to a file of their own. A request that fails with an unexpected error now
+   gets a 500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's
+   own error page, so that it is audited too.
 
 ## Upgrade Notes
  See the openAS2HowTo appendix for the general process on upgrading OpenAS2.
