@@ -53,17 +53,23 @@
     appender and the logger below. Without them the lines go to the root logger's appenders like everything else,
     and are subject to the root level, so the INFO lines (everything but refusals) are lost if it is set above INFO.
     -->
-    <!--
-    <appender name="AUDIT" class="ch.qos.logback.core.FileAppender">
-        <file>${OPENAS2_LOG_DIR}/audit-${byDay}.txt</file>
-        <encoder>
-            <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level %msg%n</pattern>
-        </encoder>
-    </appender>
-    <logger name="OpenAS2.audit" level="INFO" additivity="false">
-        <appender-ref ref="AUDIT" />
-    </logger>
-    -->
+    <condition class="PropertyEqualityCondition">
+      <key>CAUDIT_LOG_ENABLED</key>
+      <value>false</value>
+    </condition>
+    <if>
+        <then>
+          <appender name="AUDIT" class="ch.qos.logback.core.FileAppender">
+              <file>${OPENAS2_LOG_DIR}/audit-${byDay}.txt</file>
+              <encoder>
+                  <pattern>%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level %msg%n</pattern>
+              </encoder>
+          </appender>
+          <logger name="OpenAS2.audit" level="INFO" additivity="false">
+              <appender-ref ref="AUDIT" />
+          </logger>
+        </then>
+    </if>
 
     <root level="${OPENAS2_LOG_LEVEL:-INFO}">
         <appender-ref ref="FILE" />
