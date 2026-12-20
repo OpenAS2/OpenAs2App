@@ -70,6 +70,7 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
             logger.debug("REST API request from user: " + username);
         }
         if (!isUserAllowed(username, credentials[1])) {
+            requestContext.setProperty(AuditFilter.ATTEMPTED_USER_PROPERTY, username);
             setUnauthorizedResponse(requestContext);
             return;
         }
@@ -80,15 +81,11 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
          */
         final boolean secure = requestContext.getUriInfo() != null && requestContext.getUriInfo().getRequestUri() != null
                 && "https".equalsIgnoreCase(requestContext.getUriInfo().getRequestUri().getScheme());
+        final ApiPrincipal principal = new ApiPrincipal(username, ApiPrincipal.AUTH_BASIC);
         requestContext.setSecurityContext(new SecurityContext() {
             @Override
             public Principal getUserPrincipal() {
-                return new Principal() {
-                    @Override
-                    public String getName() {
-                        return username;
-                    }
-                };
+                return principal;
             }
 
             @Override

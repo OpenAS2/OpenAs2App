@@ -186,6 +186,8 @@ public class AuthenticationRequestFilterTest {
         assertNotNull(context.getValue().getUserPrincipal(), "an accepted request must carry who made it");
         assertEquals(expectedUser, context.getValue().getUserPrincipal().getName(),
                 "the principal must be the user who authenticated, not a fixed name");
+        assertTrue(context.getValue().getUserPrincipal() instanceof ApiPrincipal, "the audit log reads the caller from an ApiPrincipal");
+        assertEquals(ApiPrincipal.AUTH_BASIC, ((ApiPrincipal) context.getValue().getUserPrincipal()).getAuthMethod());
         assertTrue(context.getValue().isUserInRole(AuthenticationRequestFilter.ADMIN_ROLE),
                 "the configured user is the administrator");
         assertTrue(context.getValue().isSecure(), "a request received over https must be reported as secure");

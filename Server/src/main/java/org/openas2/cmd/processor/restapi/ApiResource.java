@@ -15,6 +15,7 @@ import org.openas2.processor.ProcessorModule;
 import org.openas2.processor.msgtracking.DbTrackingModule;
 import org.openas2.processor.msgtracking.TrackingModule;
 import org.openas2.util.AS2Util;
+import org.glassfish.jersey.server.ContainerRequest;
 
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ws.rs.Consumes;
@@ -81,6 +82,8 @@ public class ApiResource {
     UriInfo ui;
     @Context
     Request request;
+    @Context
+    ContainerRequest containerRequest;
     private final ObjectMapper mapper;
     
     public ApiResource() {
@@ -195,8 +198,7 @@ public class ApiResource {
             } else {
                 output = processRequest(resource, action, itemId, null);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
@@ -221,8 +223,7 @@ public class ApiResource {
             } else {
                 output = processRequest(resource, action, itemId, formParams);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
@@ -286,8 +287,7 @@ public class ApiResource {
                  */
                 output = processRequest(resource, "update", "/" + itemId, formParams);
             }
-            String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
-            return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
+            return commandResponse(output);
         } catch (Exception ex) {
             LoggerFactory.getLogger(ApiResource.class.getName()).error(ex.getMessage(), ex);
             throw ex;
@@ -397,6 +397,18 @@ public class ApiResource {
     private String toSafeDownloadName(File mdnFile) {
         String name = mdnFile.getName().replaceAll("[^A-Za-z0-9._-]", "_");
         return name.length() == 0 ? "mdn" : name;
+    }
+
+    /**
+     * Answers with a command's result as JSON. A command that fails still answers with HTTP 200, so the result's
+     * type is also handed to the audit log through the request.
+     */
+    private Response commandResponse(CommandResult output) throws Exception {
+        if (containerRequest != null && output != null) {
+            containerRequest.setProperty(AuditFilter.RESULT_TYPE_PROPERTY, output.getType());
+        }
+        String jsonResult = this.mapper.writerWithDefaultPrettyPrinter().writeValueAsString(output);
+        return Response.status(200).entity(jsonResult).type(MediaType.APPLICATION_JSON).build();
     }
 
     /**
