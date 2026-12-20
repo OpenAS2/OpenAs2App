@@ -4,7 +4,6 @@ Version UNRELEASED
 ===========================
 
 This is a security enhancement and bugfix release.
-
 1. Fix the REST API refusing valid credentials and failing with a server error on malformed ones. The Basic credentials
    were split on every colon, so a password containing a colon could never log in, and an empty password or a header
    that was not valid Base64 failed the request with a 500 instead of a 401. The scheme in the Authorization header was
@@ -22,10 +21,11 @@ This is a security enhancement and bugfix release.
    login offered, or DENIED for a request refused for another reason, such as coming from a browser origin that is not
    allowed. Refusals are logged at WARN, everything else at INFO. Form fields and query values are never logged since
    they can carry passwords and keys, and values taken from the request are escaped so they cannot forge a line or a
-   field. The lines go wherever the root logger sends them, at its level, unless the commented "AUDIT" appender in
-   logback.xml is enabled to write them to a file of their own. A request that fails with an unexpected error now
-   gets a 500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's
-   own error page, so that it is audited too.
+   field. The lines go wherever the root logger sends them, at its level, unless AUDIT_LOG_ENABLED is set to true, as a
+   Java system property (for example start-openas2.sh -DAUDIT_LOG_ENABLED=true) or as an environment variable, which
+   writes them to audit-<date>.txt in the log folder instead. A request that fails with an unexpected error now gets a
+   500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's own error
+   page, so that it is audited too.
 
 Version 4.16.0 2026-12-15
 ===========================
