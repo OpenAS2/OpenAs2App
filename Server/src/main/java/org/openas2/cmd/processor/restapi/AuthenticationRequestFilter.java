@@ -70,6 +70,7 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
             logger.debug("REST API request from user: " + username);
         }
         if (!isUserAllowed(username, credentials[1])) {
+            requestContext.setProperty(AuditFilter.ATTEMPTED_USER_PROPERTY, username);
             setUnauthorizedResponse(requestContext);
             return;
         }
