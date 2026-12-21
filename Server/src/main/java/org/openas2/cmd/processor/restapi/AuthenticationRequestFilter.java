@@ -70,10 +70,10 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
     }
 
     // Response including indication to remote server which schemes to authenticate with
-    private void setUnauthorizedResponse(ContainerRequestContext requestContext, List<ApiAuthenticator> accepted) {
+    private void setUnauthorizedResponse(ContainerRequestContext requestContext, List<ApiAuthenticator> accepted, ApiAuthenticator rejecting) {
         Response.ResponseBuilder response = Response.status(Status.UNAUTHORIZED).entity(AuthenticationRequestFilter.ERROR_ACCESS_DENIED);
         for (ApiAuthenticator authenticator : accepted) {
-            response.header(HttpHeaders.WWW_AUTHENTICATE, authenticator.getChallenge());
+            response.header(HttpHeaders.WWW_AUTHENTICATE, authenticator.getChallenge(authenticator == rejecting, requestContext));
         }
         requestContext.abortWith(response.build());
     }
@@ -96,12 +96,12 @@ public class AuthenticationRequestFilter implements ContainerRequestFilter {
             }
         }
         if (authenticator == null) {
-            setUnauthorizedResponse(requestContext, accepted);
+            setUnauthorizedResponse(requestContext, accepted, null);
             return;
         }
         ApiPrincipal principal = authenticator.authenticate(trimmed.substring(space + 1).trim(), requestContext);
         if (principal == null) {
-            setUnauthorizedResponse(requestContext, accepted);
+            setUnauthorizedResponse(requestContext, accepted, authenticator);
             return;
         }
         if (logger.isDebugEnabled()) {

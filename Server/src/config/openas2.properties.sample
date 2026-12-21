@@ -36,6 +36,13 @@ log_invalid_http_request=false
 console.command.processor.enabled=false
 # The command processor that works via HTTP requests.
 restapi.command.processor.enabled=false
+# Per-user access to the REST API (see the comment above the REST command processor in config.xml)
+#restapi.command.processor.oidc_enabled=true
+#restapi.command.processor.oidc_issuer=https://login.microsoftonline.com/<tenant id>/v2.0
+#restapi.command.processor.oidc_audience=<application (client) id>
+#restapi.command.processor.oidc_subject_claim=oid
+#restapi.command.processor.role.OpenAS2.Reader=partner:read,partnership:read,cert:read,messages:read
+#restapi.command.processor.basic_auth_enabled=true
 # Manage the AS2 Sender module - if not sending files to partners it can be turned off
 module.AS2SenderModule.enabled=true
 # Time for the HTTP handler to wait for a response from the partner
