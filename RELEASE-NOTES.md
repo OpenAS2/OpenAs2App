@@ -35,6 +35,17 @@ This is a security enhancement and bugfix release.
    writes them to audit-<date>.txt in the log folder instead. A request that fails with an unexpected error now gets a
    500 with the API's usual JSON error, the details going to the server log, instead of the HTTP server's own error
    page, so that it is audited too.
+3. Add permissions to the REST API. Each command now needs a permission on the kind of object it reads or changes:
+   cert:read, cert:write, partner:read, partner:write, partnership:read, partnership:write, messages:read or log:write.
+   A role is a property such as "restapi.command.processor.role.Operator=partnership:read,partnership:write" naming the
+   permissions it grants, and "*" grants all of them. A caller authenticated by a method that carries roles gets the
+   permissions of their roles and is refused with a 403, recorded as DENIED in the audit log, when they lack the one a
+   command needs. A command with no permission of its own needs "*", so a command added later is only open to an
+   administrator until it is given one, and "cert import", which opens a file on the server, needs "*" too. Grant the
+   write permissions on partners, partnerships and certificates only to people trusted with the server, since a
+   partnership's attributes choose the folders it reads and the URL it sends to. Any authenticated caller can ask for
+   the version. A role granting an unknown permission stops the server starting. Nothing changes for an existing
+   installation: the userid/password login is the administrator and keeps every permission.
 
 Version 4.16.0 2026-12-15
 ===========================
