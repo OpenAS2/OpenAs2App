@@ -22,6 +22,8 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Timestamp;
 import java.sql.Types;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -343,28 +345,54 @@ public class DbTrackingModule extends BaseMsgTrackingModule {
         }
     }
 
+    /**
+     * Returns the ID, state, status and creation time of every message created between two days, inclusive.
+     *
+     * @param map - holds "startDate" and "endDate", each a day in the form yyyy-MM-dd
+     * @return the matching rows, keyed by column name
+     * @throws IllegalArgumentException if either date is missing or not a day in the form yyyy-MM-dd
+     */
     public ArrayList<HashMap<String, String>> getDataCharts(HashMap<String, String> map) {
+        /*
+         * The dates come from the caller (the REST API passes query parameters through), so they are parsed into
+         * timestamps and bound as parameters rather than placed in the SQL text, where a crafted value could run
+         * statements of its own against the tracking database.
+         */
+        Timestamp from = Timestamp.valueOf(parseDay(map.get("startDate"), "startDate").atStartOfDay());
+        Timestamp to = Timestamp.valueOf(parseDay(map.get("endDate"), "endDate").atTime(23, 59, 59));
         ArrayList<HashMap<String, String>> rows = new ArrayList<HashMap<String, String>>();
-        try (Connection conn = dbHandler.getConnection()) {
-            Statement s = conn.createStatement();
-            ResultSet rs = s.executeQuery("SELECT " + FIELDS.MSG_ID + ",STATE,STATUS,CREATE_DT FROM " + tableName
-                    + " WHERE CREATE_DT BETWEEN CAST('" + map.get("startDate").toString()
-                    + " 00:00:00' as TIMESTAMP) AND CAST('" + map.get("endDate").toString()
-                    + " 23:59:59' as TIMESTAMP)");
-            ResultSetMetaData meta = rs.getMetaData();
-            while (rs.next()) {
-                HashMap<String, String> row = new HashMap<String, String>();
-                for (int i = 1; i <= meta.getColumnCount(); i++) {
-                    String key = meta.getColumnName(i);
-                    String value = rs.getString(key);
-                    row.put(key, value);
+        String sql = "SELECT " + FIELDS.MSG_ID + ",STATE,STATUS,CREATE_DT FROM " + tableName + " WHERE CREATE_DT BETWEEN ? AND ?";
+        try (Connection conn = dbHandler.getConnection();
+                PreparedStatement s = conn.prepareStatement(sql)) {
+            s.setTimestamp(1, from);
+            s.setTimestamp(2, to);
+            try (ResultSet rs = s.executeQuery()) {
+                ResultSetMetaData meta = rs.getMetaData();
+                while (rs.next()) {
+                    HashMap<String, String> row = new HashMap<String, String>();
+                    for (int i = 1; i <= meta.getColumnCount(); i++) {
+                        String key = meta.getColumnName(i);
+                        String value = rs.getString(key);
+                        row.put(key, value);
+                    }
+                    rows.add(row);
                 }
-                rows.add(row);
             }
         } catch (Exception e) {
-            e.printStackTrace();
+            logger.error("Failed to read the chart data from the tracking database: " + org.openas2.util.Logging.getExceptionMsg(e), e);
         }
         return rows;
+    }
+
+    private static LocalDate parseDay(String value, String name) {
+        if (value == null) {
+            throw new IllegalArgumentException(name + " must be supplied as a day in the form yyyy-MM-dd");
+        }
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalArgumentException(name + " must be a day in the form yyyy-MM-dd", e);
+        }
     }
 
     private String formatField(String value, int dataType) {

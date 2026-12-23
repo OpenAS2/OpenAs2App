@@ -48,7 +48,12 @@ public class GetDataForCharts extends AliasedMessagesCommand {
             // Assume we only load one DB tracking module - not sure it makes sense if more than 1 was loaded
             DbTrackingModule db = (DbTrackingModule) mpl.get(0);
 
-            ArrayList<HashMap<String, String>> data = db.getDataCharts(map);
+            ArrayList<HashMap<String, String>> data;
+            try {
+                data = db.getDataCharts(map);
+            } catch (IllegalArgumentException e) {
+                return new CommandResult(CommandResult.TYPE_ERROR, e.getMessage());
+            }
 
             CommandResult cmdRes = new CommandResult(CommandResult.TYPE_OK);
 

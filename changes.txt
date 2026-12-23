@@ -1,6 +1,6 @@
 **IMPORTANT NOTE**: Please review upgrade notes in the RELEASE-NOTES.md if you are upgrading
 
-Version UNRELEASED
+Version 4.17.0 2026-12-23
 ===========================
 
 This is a security enhancement and bugfix release.
